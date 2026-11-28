@@ -130,7 +130,7 @@ final class LayoutContractTest extends TestCase
 
     private function twig(): Environment
     {
-        $case = new class('legacy') extends PageContractTestCase {
+        $case = new class('environment') extends PageContractTestCase {
             use VaultContractEnvironment;
 
             public static function pageFixtures(): iterable
