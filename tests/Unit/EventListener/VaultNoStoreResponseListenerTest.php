@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Unit\EventListener;
 
+use Nowo\VaultBundle\Controller\VaultManageController;
 use Nowo\VaultBundle\EventListener\VaultNoStoreResponseListener;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -15,7 +16,7 @@ final class VaultNoStoreResponseListenerTest extends TestCase
 {
     public function testBundleControllersGetNoStore(): void
     {
-        $response = $this->dispatch('Nowo\\VaultBundle\\Controller\\VaultManageController::viewItem', new Response('', 200, ['Cache-Control' => 'public, max-age=600']));
+        $response = $this->dispatch(VaultManageController::class . '::viewItem', new Response('', 200, ['Cache-Control' => 'public, max-age=600']));
 
         self::assertSame('no-store, private', $response->headers->get('Cache-Control'));
         self::assertSame('no-cache', $response->headers->get('Pragma'));
