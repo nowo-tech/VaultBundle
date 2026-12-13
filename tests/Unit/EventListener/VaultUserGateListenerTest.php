@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Unit\EventListener;
 
+use Nowo\VaultBundle\Controller\VaultManageController;
 use Nowo\VaultBundle\EventListener\VaultUserGateListener;
 use Nowo\VaultBundle\Support\DoctrineVaultUserReferenceResolver;
 use Nowo\VaultBundle\Support\VaultUserClassPolicy;
@@ -20,7 +21,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 final class VaultUserGateListenerTest extends TestCase
 {
-    private const VAULT = 'Nowo\\VaultBundle\\Controller\\VaultManageController::items';
+    private const VAULT = VaultManageController::class . '::items';
 
     public function testLetsVaultUsersAndOtherControllersThrough(): void
     {

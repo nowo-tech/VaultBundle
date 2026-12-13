@@ -18,6 +18,9 @@ use Nowo\TransactionDoctrine\WriteUnit\CommitLedger;
 use Nowo\TransactionDoctrine\WriteUnit\CommitMark;
 use Nowo\TransactionDoctrine\WriteUnit\ConcurrencyConflict;
 use Nowo\VaultBundle\BrowserExtension\VaultBrowserExtensionResponseFactory;
+use Nowo\VaultBundle\Controller\VaultBrowserExtensionController;
+use Nowo\VaultBundle\Controller\VaultManageController;
+use Nowo\VaultBundle\Controller\VaultScopeController;
 use Nowo\VaultBundle\EventListener\VaultConflictListener;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -38,13 +41,13 @@ use function json_decode;
 #[CoversClass(VaultConflictListener::class)]
 final class VaultConflictListenerTest extends TestCase
 {
-    private const EDIT = 'Nowo\\VaultBundle\\Controller\\VaultManageController::editItem';
+    private const EDIT = VaultManageController::class . '::editItem';
 
-    private const TRASH = 'Nowo\\VaultBundle\\Controller\\VaultManageController::trashItem';
+    private const TRASH = VaultManageController::class . '::trashItem';
 
-    private const LOGINS = 'Nowo\\VaultBundle\\Controller\\VaultBrowserExtensionController::logins';
+    private const LOGINS = VaultBrowserExtensionController::class . '::logins';
 
-    private const REVEAL = 'Nowo\\VaultBundle\\Controller\\VaultManageController::revealItemField';
+    private const REVEAL = VaultManageController::class . '::revealItemField';
 
     /**
      * @return iterable<string, array{0: Throwable}>
@@ -193,8 +196,8 @@ final class VaultConflictListenerTest extends TestCase
     public static function tagWritingActions(): iterable
     {
         yield 'edit' => [self::EDIT];
-        yield 'new item' => ['Nowo\\VaultBundle\\Controller\\VaultManageController::newItem'];
-        yield 'new scope item' => ['Nowo\\VaultBundle\\Controller\\VaultScopeController::newItem'];
+        yield 'new item' => [VaultManageController::class . '::newItem'];
+        yield 'new scope item' => [VaultScopeController::class . '::newItem'];
     }
 
     #[DataProvider('tagWritingActions')]
