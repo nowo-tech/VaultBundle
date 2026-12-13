@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.6.1] - 2026-12-13](#261---2026-12-13)
 - [[2.6.0] - 2026-11-27](#260---2026-11-27)
 - [[2.5.1] - 2026-11-26](#251---2026-11-26)
 - [[2.5.0] - 2026-11-26](#250---2026-11-26)
@@ -69,12 +70,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-13
+
 ### Changed
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a
   PHP 8.6 cell and a Symfony 8.2 cell (both stable, no allowed failures).
 - Demo: Symfony 8.2.
+
+[2.6.1]: https://github.com/nowo-tech/VaultBundle/releases/tag/v2.6.1
 
 ## [2.6.0] - 2026-11-27
 
@@ -1545,7 +1550,7 @@ First stable release of **VaultBundle** — password and secrets vault for Symfo
 - Replaced Yopass share/E2E scaffolding with vault domain model
 - Documentation rewritten for vault use cases
 
-[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.6.1...HEAD
 [1.3.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.3.0
 [1.2.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.2.0
 [1.1.5]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.1.5

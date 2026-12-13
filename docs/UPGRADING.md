@@ -94,6 +94,7 @@
   - [Access control events](#access-control-events)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 - [Unreleased](#unreleased)
+- [To 2.6.1](#to-261)
 - [To 1.4.6](#to-146)
 - [To 1.4.5](#to-145)
 - [To 1.4.4](#to-144)
@@ -1741,6 +1742,14 @@ See [examples/AccessControl.md](examples/AccessControl.md).
 If you use admin/dashboard Symfony forms, ensure `nowo-tech/form-kit-bundle` ^2.0 is installed (pulled transitively) and `Nowo\FormKitBundle\NowoFormKitBundle` is registered. Form types use profile `vault` via `#[FormKitConfig]`; the bundle prepends that profile when the host has not defined it.
 
 ## Unreleased
+
+## To 2.6.1
+
+From **2.6.0**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
 
 ## To 1.4.6
 
