@@ -6,8 +6,10 @@ namespace Nowo\VaultBundle\Tests\Unit\Routing;
 
 use LogicException;
 use Nowo\VaultBundle\EventListener\VaultScopeMountListener;
+use Nowo\VaultBundle\Port\VaultAccessCheckerGate;
 use Nowo\VaultBundle\Routing\VaultScopeRouteResolverInterface;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
+use Nowo\VaultBundle\Security\VaultAccessPolicyInterface;
 use Nowo\VaultBundle\Tests\App\Routing\TestProjectScopeRoutes;
 use Nowo\VaultBundle\Twig\VaultScopeUrlExtension;
 use PHPUnit\Framework\TestCase;
@@ -21,6 +23,10 @@ use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 
 /**
  * 2.7 `scopes.routes`: scope URLs on the host mounts, the fallback route, and the mount listener's scope mapping.
@@ -47,8 +53,11 @@ final class VaultScopeUrlGeneratorTest extends TestCase
         self::assertSame('project_vault_catalogue', $generator->mountRouteName(0, 'catalogue'));
         self::assertCount(1, $generator->mounts());
 
+        // The item pages: `id` becomes the route's `itemId` on the mount, the fallback route carries no scope.
+        self::assertSame('/projects/7/vault/items/abc', $generator->generate(self::ROUTES, 'item_view', 'project-7', ['id' => 'abc']));
+        self::assertSame('/projects/7/vault/items/abc/edit', $generator->generate(self::ROUTES, 'item_edit', 'project-7', ['id' => 'abc', 'q' => null]));
+        self::assertSame('/tools/vault/items/abc', $generator->generate(self::ROUTES, 'item_view', 'org-1', ['id' => 'abc']));
         // A key that is not a mounted scope page keeps its own route (and its own name).
-        self::assertSame(['nowo_vault_item_view', ['scope' => 'project-7']], $generator->route(self::ROUTES, 'item_view', 'project-7'));
         self::assertSame('/twig/vault/scopes/org-1', (new VaultScopeUrlExtension($generator))->getFunctions()[0]->getCallable()(['scope_items' => ['path' => '', 'name' => 'twig_scope']], 'scope_items', 'org-1'));
     }
 
@@ -91,7 +100,7 @@ final class VaultScopeUrlGeneratorTest extends TestCase
 
     public function testMountListenerSetsTheScopeOrAnswers404(): void
     {
-        $listener = new VaultScopeMountListener($this->generator());
+        $listener = $this->listener();
 
         $plain = new Request();
         $listener->onKernelController($this->event($plain));
@@ -100,15 +109,58 @@ final class VaultScopeUrlGeneratorTest extends TestCase
         $mounted = new Request(attributes: [VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => 0, 'id' => '7']);
         $listener->onKernelController($this->event($mounted));
         self::assertSame('project-7', $mounted->attributes->get('scope'));
+        self::assertSame('7', $mounted->attributes->get('id'), 'No itemId: the host id stays.');
+
+        // An item page: the controller argument `id` is the item id, the host prefix `id` was used for the scope.
+        $item = new Request(attributes: [VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => 0, 'id' => '7', 'itemId' => 'abc']);
+        $listener->onKernelController($this->event($item));
+        self::assertSame('project-7', $item->attributes->get('scope'));
+        self::assertSame('abc', $item->attributes->get('id'));
 
         foreach (['0', '13', ['x']] as $id) {
             try {
                 $listener->onKernelController($this->event(new Request(attributes: [VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => 0, 'id' => $id])));
                 self::fail('Refused or invalid mapping must answer 404.');
-            } catch (NotFoundHttpException) {
+            } catch (AccessDeniedException) {
                 self::addToAssertionCount(1);
             }
         }
+    }
+
+    public function testRefusedMappingAnswersLikeANonMember(): void
+    {
+        $refused = static fn (): Request => new Request(attributes: [VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => 0, 'id' => '0']);
+
+        // Deny status 404 for a signed-in user with vault access: not found.
+        try {
+            $this->listener(404)->onKernelController($this->event($refused()));
+            self::fail('404 expected.');
+        } catch (NotFoundHttpException) {
+            self::addToAssertionCount(1);
+        }
+
+        // Anonymous, or no vault access: access denied (the firewall entry point), whatever the deny status.
+        foreach ([$this->listener(404, false), $this->listener(404, true, false), $this->listener(403, false)] as $listener) {
+            try {
+                $listener->onKernelController($this->event($refused()));
+                self::fail('Access denied expected.');
+            } catch (AccessDeniedException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    private function listener(int $denyStatus = 403, bool $signedIn = true, bool $allowed = true): VaultScopeMountListener
+    {
+        $policy = $this->createStub(VaultAccessPolicyInterface::class);
+        $policy->method('allowsAccess')->willReturn($allowed);
+        $storage = new TokenStorage();
+        if ($signedIn) {
+            $user = new InMemoryUser('alice', null, ['ROLE_USER']);
+            $storage->setToken(new UsernamePasswordToken($user, 'main', $user->getRoles()));
+        }
+
+        return new VaultScopeMountListener($this->generator(), new VaultAccessCheckerGate($policy), $storage, $denyStatus);
     }
 
     private function generator(): VaultScopeUrlGenerator
@@ -132,7 +184,7 @@ final class VaultScopeUrlGeneratorTest extends TestCase
     {
         $routes = new RouteCollection();
         $routes->add('nowo_vault_scope_items', new Route('/tools/vault/scopes/{scope}'));
-        $routes->add('nowo_vault_item_view', new Route('/tools/vault/items/{scope}'));
+        $routes->add('nowo_vault_item_view', new Route('/tools/vault/items/{id}'));
         $routes->add('twig_scope', new Route('/twig/vault/scopes/{scope}'));
         foreach (VaultScopeUrlGenerator::MOUNT_ROUTES as [$suffix, $name]) {
             $routes->add('project_vault_' . $name, new Route('/projects/{id}/vault' . $suffix));

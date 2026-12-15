@@ -180,10 +180,7 @@ final class VaultScopeController extends AbstractController
     #[Route(path: '/tools/vault/scopes/{scope}/catalogue', name: 'nowo_vault_catalogue', requirements: ['scope' => VaultOwner::SCOPE_REQUIREMENT], options: [VaultRouteLoader::ROUTE_KEY_OPTION => 'catalogue'], methods: ['GET'])]
     public function catalogue(Request $request, string $scope): Response
     {
-        $user = $this->member($scope);
-        if (($redirect = $this->mountRedirect($request, 'catalogue', $scope)) instanceof RedirectResponse) {
-            return $redirect;
-        }
+        $user  = $this->member($scope);
         $type  = VaultItemType::tryFrom($request->query->getString('type'));
         $tagId = $request->query->getString('tag') ?: null;
         $q     = trim($request->query->getString('q'));
@@ -196,6 +193,10 @@ final class VaultScopeController extends AbstractController
             $result = $this->catalogueService()->page($user, $scope, new VaultCatalogueQuery($q !== '' ? $q : null, $type, $tagId, $page, $this->cataloguePerPage, $owner));
         } catch (VaultAccessDeniedException) {
             throw $this->denied();
+        }
+        // 2.7 (ZKK-I2): the 301 follows the page's own permission check, like the new item page.
+        if (($redirect = $this->mountRedirect($request, 'catalogue', $scope)) instanceof RedirectResponse) {
+            return $redirect;
         }
 
         $routes = $this->routes();
@@ -230,7 +231,13 @@ final class VaultScopeController extends AbstractController
     public function health(Request $request, string $scope): Response
     {
         $user = $this->member($scope);
+        // 2.7 (ZKK-I2): the 301 follows the member's `health` right. The report is not built for it: it is rate limited,
+        // and the redirected request would be throttled.
         if (($redirect = $this->mountRedirect($request, 'health', $scope)) instanceof RedirectResponse) {
+            if (!$this->accessGuard->resolveScopeAccess($user, $scope)?->health) {
+                throw $this->denied();
+            }
+
             return $redirect;
         }
 

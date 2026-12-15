@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Tests\Unit\Routing;
 
 use Nowo\VaultBundle\Config\VaultRuntimeConfigProvider;
+use Nowo\VaultBundle\Controller\VaultManageController;
 use Nowo\VaultBundle\Controller\VaultScopeController;
 use Nowo\VaultBundle\Repository\VaultSettingsRepositoryInterface;
 use Nowo\VaultBundle\Routing\VaultRouteLoader;
@@ -54,6 +55,27 @@ final class VaultRouteLoaderScopeMountsTest extends TestCase
         self::assertSame('/projects/{id}/vault/health', $collection->get('project_vault_health')?->getPath());
         self::assertNull($collection->get('project_vault_catalogue'), 'catalogue.enabled is off.');
         self::assertNotNull($collection->get('nowo_vault_scope_items'), 'The fallback route stays.');
+    }
+
+    public function testMountsTheItemViewAndEditPagesWithTheirOwnIdPlaceholder(): void
+    {
+        $loader = new VaultRouteLoader($this->provider(), false, false, [], true, ['scope_items'], true, [
+            ['prefix' => '/projects/{id}/vault', 'name_prefix' => 'project_vault', 'resolver' => 'r', 'requirements' => ['id' => '\d+']],
+        ]);
+        $collection = $loader->load('.', 'nowo_vault');
+
+        $view = $collection->get('project_vault_item_view');
+        self::assertNotNull($view);
+        self::assertSame('/projects/{id}/vault/items/{itemId}', $view->getPath());
+        self::assertSame(['GET'], $view->getMethods());
+        self::assertSame(['id' => '\d+', 'itemId' => VaultRouteLoader::UUID_REQUIREMENT], $view->getRequirements());
+        self::assertSame(VaultManageController::class . '::viewItem', $view->getDefault('_controller'));
+        self::assertSame(0, $view->getDefault(VaultScopeUrlGenerator::MOUNT_ATTRIBUTE));
+        $edit = $collection->get('project_vault_item_edit');
+        self::assertSame('/projects/{id}/vault/items/{itemId}/edit', $edit?->getPath());
+        self::assertSame(['GET', 'POST'], $edit->getMethods());
+        self::assertNull($collection->get('project_vault_item_trash'), 'Only view and edit are mounted.');
+        self::assertSame('/tools/vault/items/{id}', $collection->get('nowo_vault_item_view')?->getPath(), 'The fallback item route stays.');
     }
 
     public function testNoMountWithoutScopePages(): void

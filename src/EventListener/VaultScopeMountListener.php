@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\EventListener;
 
+use Nowo\VaultBundle\Port\VaultAccessCheckerGate;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Core\User\UserInterface;
 
 use function is_int;
 use function is_scalar;
@@ -17,7 +22,9 @@ use function preg_match_all;
 /**
  * Mounted scope routes (2.7, `nowo_vault.scopes.routes`): turns the mount's prefix placeholders into the `scope`
  * argument of the scope controller through the host resolver, after routing and the firewall (kernel.controller) and
- * before the arguments are resolved. A refused mapping, or a key that is not a valid scope key, answers 404; the
+ * before the arguments are resolved. A refused mapping, or a key that is not a valid scope key, is answered like a
+ * non-member (ZKK-L1): without a user, or without vault access, an AccessDeniedException (the firewall entry point
+ * applies); otherwise `security.deny_status` (404 or 403), so an unknown id and a non-member look the same. The
  * controller then checks membership exactly as on the `/scopes/{scope}` routes. Stateless: safe in worker mode.
  */
 final readonly class VaultScopeMountListener
@@ -25,8 +32,12 @@ final readonly class VaultScopeMountListener
     /**
      * Keeps the scope URL generator (it holds the mounts and their resolvers).
      */
-    public function __construct(private VaultScopeUrlGenerator $scopeUrls)
-    {
+    public function __construct(
+        private VaultScopeUrlGenerator $scopeUrls,
+        private VaultAccessCheckerGate $accessChecker,
+        private ?TokenStorageInterface $tokenStorage = null,
+        private int $denyStatus = Response::HTTP_FORBIDDEN,
+    ) {
     }
 
     /**
@@ -50,9 +61,18 @@ final readonly class VaultScopeMountListener
 
         $scope = $this->scopeUrls->scopeFor($mount, $parameters);
         if ($scope === null || preg_match('/^' . VaultOwner::SCOPE_REQUIREMENT . '$/D', $scope) !== 1) {
-            throw new NotFoundHttpException('Vault scope not found.');
+            $user = $this->tokenStorage?->getToken()?->getUser();
+            if (!$user instanceof UserInterface || !$this->accessChecker->canAccess($user)) {
+                throw new AccessDeniedException();
+            }
+
+            throw $this->denyStatus === Response::HTTP_NOT_FOUND ? new NotFoundHttpException('Vault scope not found.') : new AccessDeniedException();
         }
 
         $request->attributes->set('scope', $scope);
+        // The item pages (`/items/{itemId}`): the controller argument is `id`, which the host prefix may also use.
+        if ($request->attributes->has('itemId')) {
+            $request->attributes->set('id', $request->attributes->get('itemId'));
+        }
     }
 }

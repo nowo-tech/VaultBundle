@@ -128,7 +128,7 @@
     {% set _permission = permissions[row.id]|default(null) %}
     <td class="{{ _cell }}" data-label="{{ 'vault.list.type'|trans }}" data-nowo-ui-priority="2">{{ ('vault.type.' ~ row.itemType.value)|trans }}</td>
     <td class="{{ _cell }}" data-label="{{ 'vault.list.title'|trans }}" data-required="1">
-        <a href="{{ path(routes.item_view.name, {id: row.id}) }}">{{ row.title }}</a>
+        <a href="{{ nowo_vault_scope_path(routes, 'item_view', scope, {id: row.id}) }}">{{ row.title }}</a>
         {% if _permission is not null and not _permission.allowsWrite %}
             <span class="{{ nowo_ui_class('badge_info', _b) }}">{{ 'vault.badge.read_only'|trans }}</span>
         {% endif %}

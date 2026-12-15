@@ -27,12 +27,12 @@ test.describe('Project vault (scope mount)', () => {
     await chooser.getByTestId('vault-scope-new-login').click();
     await expect(page).toHaveURL(/\/projects\/1\/vault\/items\/new\/login/);
     await expect(page.getByTestId('demo-project-header')).toBeVisible();
-    await page.locator('input[name="vault_item_form[title]"]').fill(`Demo deploy key ${suffix}`);
-    await page.locator('input[name="vault_item_form[password]"]').fill(`demo-${suffix}-Secret-1`);
+    await page.locator('input[name="vault_item_form[title]"]').fill(`Demo portal login ${suffix}`);
+    await page.locator('input[name="vault_item_form[password]"]').fill(`not-a-secret-fixture-${suffix}`);
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page).toHaveURL(/\/projects\/1\/vault(\?.*)?$/);
-    await expect(page.locator('table a', { hasText: `Demo deploy key ${suffix}` })).toBeVisible();
-    await expect(page.locator('body')).not.toContainText(`demo-${suffix}-Secret-1`);
+    await expect(page.locator('table a', { hasText: `Demo portal login ${suffix}` })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(`not-a-secret-fixture-${suffix}`);
 
     // One toolbar card; the list card repeats "New item" (same dialog).
     const toolbar = page.getByTestId('vault-scope-toolbar');

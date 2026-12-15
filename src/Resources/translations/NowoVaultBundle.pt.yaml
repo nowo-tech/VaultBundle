@@ -226,6 +226,7 @@ vault:
             title: Cofre partilhado
             description: 'Entradas de %scope%. O acesso depende da sua função e dos acessos que lhe foram concedidos.'
         health_link: Saúde das palavras-passe
+        share_secret_link: Partilhar segredo
     catalogue:
         title: Catálogo
         description: 'Entradas de %scope% a que pode pedir acesso. Só são mostrados nomes, tipos, etiquetas e a data da última alteração.'

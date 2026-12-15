@@ -38,7 +38,7 @@ use const PHP_VERSION_ID;
  * grants in the share form, the catalogue, the health report (max 3 items, policy enforced on save), the decrypted export (static {@see TestReauthChecker}, max 5 items), a persistent reveal rate-limit pool, the profiler, a query counter, a {@see StaticTestClock} as the clock (public `test.mock_clock`), the fail-closed grantee default and
  * its own cache directory (own container and SQLite file).
  */
-final class ScopeMountsKernel extends BaseKernel
+class ScopeMountsKernel extends BaseKernel
 {
     public function registerBundles(): iterable
     {
@@ -55,7 +55,8 @@ final class ScopeMountsKernel extends BaseKernel
     public function registerContainerConfiguration(LoaderInterface $loader): void
     {
         $loader->load($this->getProjectDir() . '/config/{packages}/*.{yaml,yml}', 'glob');
-        $loader->load(static function (ContainerBuilder $container): void {
+        $denyStatus = $this->denyStatus();
+        $loader->load(static function (ContainerBuilder $container) use ($denyStatus): void {
             $container->loadFromExtension('nowo_vault', [
                 'scopes' => [
                     'enabled'           => true,
@@ -69,8 +70,9 @@ final class ScopeMountsKernel extends BaseKernel
                     'scope_page_header'      => false,
                     'scope_list_toolbar'     => true,
                     'empty_note_template'    => 'empty_note.html.twig',
+                    'share_secret_route'     => 'nowo_vault_index',
                 ],
-                'security'  => ['deny_status' => 404, 'allow_unlisted_grantees' => true],
+                'security'  => ['deny_status' => $denyStatus, 'allow_unlisted_grantees' => true],
                 'grants'    => ['temporary' => ['ui' => true, 'max_permission' => 'write']],
                 'catalogue' => ['enabled' => true],
                 'reveal'    => ['rate_limit' => ['cache_pool' => 'test.vault_secret_access_cache']],
@@ -99,6 +101,14 @@ final class ScopeMountsKernel extends BaseKernel
         $loader->load($this->getProjectDir() . '/config/services.yaml');
     }
 
+    /**
+     * `security.deny_status` of the kernel (the 403 subclass covers ZKK-L1).
+     */
+    protected function denyStatus(): int
+    {
+        return 404;
+    }
+
     public function getProjectDir(): string
     {
         return __DIR__;
@@ -106,6 +116,6 @@ final class ScopeMountsKernel extends BaseKernel
 
     public function getCacheDir(): string
     {
-        return $this->getProjectDir() . '/var/cache/scope_mounts_' . $this->environment;
+        return $this->getProjectDir() . '/var/cache/scope_mounts_' . $this->denyStatus() . '_' . $this->environment;
     }
 }

@@ -131,22 +131,38 @@ final class VaultRouteLoader extends Loader
             return;
         }
 
-        foreach ((new ReflectionClass(VaultScopeController::class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+        // The scope pages live on the scope controller, the item view / edit pages on the manage controller.
+        foreach ([VaultScopeController::class, VaultManageController::class] as $controller) {
+            $this->addScopeMountControllerRoutes($collection, $controller, $configuredRoutes);
+        }
+    }
+
+    /**
+     * @param class-string $controller
+     * @param array<string, array{path: string, name: string}> $configuredRoutes
+     */
+    private function addScopeMountControllerRoutes(RouteCollection $collection, string $controller, array $configuredRoutes): void
+    {
+        foreach ((new ReflectionClass($controller))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             foreach ($method->getAttributes(RouteAttribute::class) as $attribute) {
                 $declared = $attribute->newInstance();
                 $key      = (string) ($declared->options[self::ROUTE_KEY_OPTION] ?? '');
-                if (!isset(VaultScopeUrlGenerator::MOUNT_ROUTES[$key], $configuredRoutes[$key]) || !in_array($key, $this->enabledOptionalRouteKeys, true)) {
+                if (!isset(VaultScopeUrlGenerator::MOUNT_ROUTES[$key], $configuredRoutes[$key]) || (in_array($key, self::OPTIONAL_ROUTE_KEYS, true) && !in_array($key, $this->enabledOptionalRouteKeys, true))) {
                     continue;
                 }
 
                 $requirements = $declared->requirements;
                 unset($requirements['scope']);
+                if (isset($requirements['id']) && in_array($key, VaultScopeUrlGenerator::ITEM_ROUTES, true)) {
+                    // `{itemId}`: the host prefix keeps `{id}` for itself (e.g. the project id).
+                    $requirements = ['itemId' => $requirements['id']];
+                }
                 foreach ($this->scopeMounts as $index => $mount) {
                     $collection->add(
                         $mount['name_prefix'] . '_' . VaultScopeUrlGenerator::MOUNT_ROUTES[$key][1],
                         new Route(
                             $mount['prefix'] . VaultScopeUrlGenerator::MOUNT_ROUTES[$key][0],
-                            ['_controller' => VaultScopeController::class . '::' . $method->getName(), VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => $index],
+                            ['_controller' => $controller . '::' . $method->getName(), VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => $index],
                             $mount['requirements'] + $requirements,
                             [],
                             '',

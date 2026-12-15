@@ -153,6 +153,16 @@ so an unknown id can return `null` (404) without a permission lookup. Then delet
 URL generator hook, the redirect listener (`fallback_redirect` replaces it) and the `nowo_ui_page_header` /
 `nowo_ui_list_filters` / `nowo_ui_content` / `nowo_ui_modals` overrides of the scope list.
 
+**Item pages on the mount.** With `scopes.routes`, the item view and edit pages are also served at
+`<prefix>/items/{itemId}` (`<name_prefix>_item_view`, `_item_edit`); the bundle's links use them for scope items. A
+prefix may no longer use `{itemId}` or placeholders that start with `_`, and a `name_prefix` that collides with a bundle
+route is refused when the container is built. An item page of a scope item now carries `scope` (the owner context slot,
+back link to the scope list). Optional: `web_ui.share_secret_route` adds a *Share secret* action to the scope list.
+
+**Refused mappings.** A mount resolver that returns `null` no longer always answers 404: it is answered like a
+non-member (the firewall entry point without a user, else `security.deny_status`). Keep resolvers as pure mappings and
+cover the mount prefix with `access_control`.
+
 **CARD-PRIMARY.** The list card's copy of *New item* is an interim bundle partial (`ui/_card_primary_action.html.twig`,
 `VaultPageFactory::cardPrimaryAction()`). When UiKit ships `View\Action::$cardPrimary`, a later minor will mark the
 action with it and remove the partial. The test id `vault-new-item-card` stays the same.

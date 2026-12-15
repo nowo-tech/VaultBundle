@@ -100,6 +100,20 @@ unless it opts in.
   of the list card (`data-testid="vault-new-item-card"`, primary, same type-chooser dialog) on the personal items
   list and the scope list. The empty state keeps its own action. The header entry carries the
   `data-vault-card-primary` mark, which stands in for UiKit's coming `View\Action::$cardPrimary`.
+- **Item pages on the mount** (spec item 3): `<name_prefix>_item_view` (`<prefix>/items/{itemId}`) and
+  `<name_prefix>_item_edit` are mounted next to the scope pages; the scope list, catalogue and health links, the edit
+  redirect and the back link of a scope item stay on the mount. An item that is not in the resolved scope answers 404
+  (no cross-scope access, no scope from the query string). A scope item's page now carries its scope, so the owner
+  context slot is drawn on it too and its back link goes to the scope list.
+- **`web_ui.share_secret_route`**: a *Share secret* header action of the scope list that links to a host route, for
+  members who may create items.
+- **Security (ZKK-L1)**: a refused or invalid mount mapping answered a fixed 404 before the user gate. It now answers like
+  a non-member: `AccessDeniedException` (firewall entry point) without a user or vault access, else `security.deny_status`.
+  An unknown id can no longer be told from a project the user does not belong to. Keep resolvers as pure mappings and cover
+  the prefix with `access_control` (see CONFIGURATION).
+- Configuration now refuses mount placeholders that start with `_` (`{_controller}`, `{_format}`…), `{itemId}`, and a
+  `name_prefix` whose route names collide with the bundle's own routes.
+- The fallback 301 of the catalogue, health and new item pages follows the page's own permission check.
 - Demo: a project vault at `/projects/1/vault` with every option on, and a Playwright spec (`scope-vault.spec.ts`).
 
 ## [2.6.1] - 2026-12-13

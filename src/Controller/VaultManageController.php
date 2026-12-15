@@ -412,9 +412,9 @@ final class VaultManageController extends AbstractController
      * Renders an item in read-only view mode.
      */
     #[Route(path: '/tools/vault/items/{id}', name: 'nowo_vault_item_view', requirements: ['id' => VaultRouteLoader::UUID_REQUIREMENT], options: [VaultRouteLoader::ROUTE_KEY_OPTION => 'item_view'], methods: ['GET'])]
-    public function viewItem(string $id): Response
+    public function viewItem(Request $request, string $id): Response
     {
-        return $this->renderItemForm(null, $id, viewMode: true);
+        return $this->renderItemForm($request, $id, viewMode: true);
     }
 
     private function renderItemForm(?Request $request, string $id, bool $viewMode): Response
@@ -422,6 +422,11 @@ final class VaultManageController extends AbstractController
         $this->denyUnlessFeature('access');
 
         $item = $this->findItemOr404($id);
+        // 2.7 (item pages on a host mount): the item must belong to the scope the mount resolved, else it is not found
+        // (no IDOR across scopes; the scope never comes from the query string).
+        if ($request?->attributes->has(VaultScopeUrlGenerator::MOUNT_ATTRIBUTE) === true && $item->getOwnerScope() !== $request->attributes->get('scope')) {
+            throw $this->createNotFoundException('Vault item not found.');
+        }
 
         /** @var UserInterface $user */
         $user = $this->getUser();
@@ -530,7 +535,7 @@ final class VaultManageController extends AbstractController
 
         $hasAttachment = is_string($payload['attachmentContent'] ?? null) && $payload['attachmentContent'] !== '';
 
-        return $this->renderItemPage($form, $item->getItemType(), $item, $readOnly, $viewMode, $folders, $item->getFolder()?->getId(), $storedSecrets, $hasAttachment);
+        return $this->renderItemPage($form, $item->getItemType(), $item, $readOnly, $viewMode, $folders, $item->getFolder()?->getId(), $storedSecrets, $hasAttachment, $scope);
     }
 
     /**
@@ -604,14 +609,14 @@ final class VaultManageController extends AbstractController
      * @param list<VaultFolder> $folders
      * @param list<string> $revealFields secret payload keys with a stored value (the reveal buttons)
      */
-    private function renderItemPage(FormInterface $form, VaultItemType $itemType, ?VaultItem $item, bool $readOnly, bool $viewMode, array $folders, ?string $activeFolder, array $revealFields = [], bool $hasAttachment = false): Response
+    private function renderItemPage(FormInterface $form, VaultItemType $itemType, ?VaultItem $item, bool $readOnly, bool $viewMode, array $folders, ?string $activeFolder, array $revealFields = [], bool $hasAttachment = false, ?string $scope = null): Response
     {
         $routes = $this->routes();
         $pages  = $this->pages();
         $view   = $form->createView();
 
         return $this->renderForm($form, $this->templates()['item_form'], $pages->context([
-            'page'                    => $pages->itemForm($routes, $view, $itemType, $item, $readOnly, $activeFolder, $this->tagInputEnabled ? [VaultPages::ITEM_FORM_THEME] : []),
+            'page'                    => $pages->itemForm($routes, $view, $itemType, $item, $readOnly, $activeFolder, $this->tagInputEnabled ? [VaultPages::ITEM_FORM_THEME] : [], $scope !== null && isset($routes['scope_items']) ? $this->scopeUrlGenerator($this->scopeUrls)->generate($routes, 'scope_items', $scope) : null),
             'form'                    => $view,
             'itemType'                => $itemType,
             'item'                    => $item,
@@ -626,6 +631,8 @@ final class VaultManageController extends AbstractController
             'revealAutoHideSeconds'   => $this->revealAutoHideSeconds,
             // 1.16.0: a document item with a stored attachment gets a Download button (item_attachment route).
             'hasAttachment' => $hasAttachment,
+            // 2.7: a scope item's page carries its scope (the owner context slot of the scope pages).
+            'scope' => $scope,
         ]));
     }
 

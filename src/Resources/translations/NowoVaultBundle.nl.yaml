@@ -226,6 +226,7 @@ vault:
             title: Gedeelde kluis
             description: 'Items van %scope%. Toegang hangt af van je rol daarin en van de toegang die je is verleend.'
         health_link: Wachtwoordgezondheid
+        share_secret_link: Geheim delen
     catalogue:
         title: Catalogus
         description: 'Items van %scope% waarvoor je toegang kunt aanvragen. Alleen namen, types, tags en de datum van de laatste wijziging worden getoond.'

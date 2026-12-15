@@ -107,7 +107,17 @@ final readonly class VaultPages
         private bool $scopeListToolbar = false,
         /** 2.7 `web_ui.empty_note_template`: rendered under the empty state of the scope list. */
         private ?string $emptyNoteTemplate = null,
+        /** 2.7 `web_ui.share_secret_route`: host route of the *Share secret* header action of the scope list. */
+        private ?string $shareSecretRoute = null,
     ) {
+    }
+
+    /**
+     * Host route of the *Share secret* header action (`web_ui.share_secret_route`), null when off.
+     */
+    public function shareSecretRoute(): ?string
+    {
+        return $this->shareSecretRoute !== '' ? $this->shareSecretRoute : null;
     }
 
     /**

@@ -4,18 +4,25 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Unit\Ui;
 
+use DateTimeImmutable;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\VaultBundle\Dto\VaultCataloguePage;
+use Nowo\VaultBundle\Dto\VaultHealthItemResult;
+use Nowo\VaultBundle\Dto\VaultHealthReport;
+use Nowo\VaultBundle\Routing\VaultScopeRouteResolverInterface;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\Tests\Support\PageFixtures;
 use Nowo\VaultBundle\Ui\VaultPageFactory;
 use Nowo\VaultBundle\Ui\VaultPages;
+use Nowo\VaultBundle\ValueObject\VaultOwner;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
+use function array_filter;
 use function array_map;
 use function array_values;
 use function http_build_query;
@@ -108,6 +115,52 @@ final class VaultPageFactory270Test extends TestCase
 
         $mounted = new VaultPageFactory($urls, new VaultPages(), new VaultScopeUrlGenerator($urls));
         self::assertSame('nowo_vault_scope_item_new|scope=org-1&type=login', $mounted->itemTypeActions($routes, 'org-1', null)[0]->href);
+    }
+
+    public function testShareSecretActionNeedsTheHostRouteAndTheCreateRight(): void
+    {
+        $urls = $this->createStub(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturnCallback(static fn (string $name, array $parameters = []): string => '/' . $name . '?' . http_build_query($parameters));
+        $routes = PageFixtures::routes();
+        $on     = new VaultPageFactory($urls, new VaultPages(shareSecretRoute: 'host_share_secret'));
+
+        $page = $on->scopeItems($routes, 'org-1', [], [], [], new FormView(), null, true, null, true);
+        self::assertContains('vault-share-secret', $this->testIds($page->header->actions));
+        $share = array_values(array_filter($page->header->actions, static fn (Action $a): bool => ($a->attributes['data-testid'] ?? null) === 'vault-share-secret'))[0];
+        self::assertSame('/host_share_secret?', $share->href);
+
+        // Gated by create; off by default and with an empty route name.
+        self::assertNotContains('vault-share-secret', $this->testIds($on->scopeItems($routes, 'org-1', [], [], [], new FormView(), null, false, null)->header->actions));
+        self::assertNotContains('vault-share-secret', $this->testIds(PageFixtures::factory()->scopeItems($routes, 'org-1', [], [], [], new FormView(), null, true, null)->header->actions));
+        self::assertNull((new VaultPages(shareSecretRoute: ''))->shareSecretRoute());
+        self::assertSame('host_share_secret', (new VaultPages(shareSecretRoute: 'host_share_secret'))->shareSecretRoute());
+    }
+
+    public function testScopeItemLinksUseTheMountOrTheItemsOwnRoute(): void
+    {
+        $urls = $this->createStub(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturnCallback(static fn (string $name, array $parameters = []): string => $name . '|' . http_build_query($parameters));
+        $routes = PageFixtures::routes();
+        $id     = '00000000-0000-4000-8000-000000000001';
+        $report = new VaultHealthReport(VaultOwner::scope('org-1'), new DateTimeImmutable('2026-11-05 12:00:00'), 1, 0, [new VaultHealthItemResult($id, 'Mail', false, [], null, false, 3, null)]);
+
+        $plain = (new VaultPageFactory($urls))->health($routes, 'org-1', $report);
+        self::assertSame('nowo_vault_item_view|id=' . $id, $plain->rowActions($report->items[0])[0]->href);
+
+        $resolver = new class implements VaultScopeRouteResolverInterface {
+            public function scopeFor(array $parameters): string
+            {
+                return 'org-' . ($parameters['id'] ?? '');
+            }
+
+            public function parametersFor(string $scope): ?array
+            {
+                return $scope === 'org-1' ? ['id' => 1] : null;
+            }
+        };
+        $generator = new VaultScopeUrlGenerator($urls, [['prefix' => '/o/{id}/vault', 'name_prefix' => 'org_vault', 'resolver' => 'r', 'requirements' => []]], new ServiceLocator(['r' => static fn (): VaultScopeRouteResolverInterface => $resolver]));
+        $mounted   = (new VaultPageFactory($urls, new VaultPages(), $generator))->health($routes, 'org-1', $report);
+        self::assertSame('org_vault_item_view|id=1&itemId=' . $id, $mounted->rowActions($report->items[0])[0]->href);
     }
 
     /**

@@ -477,6 +477,11 @@ final readonly class VaultPageFactory
         if ($canCreate && $toolbar) {
             $actions[] = $this->addFolderAction();
         }
+        // 2.7 `web_ui.share_secret_route`: a host page, offered to members who may create.
+        $shareSecretRoute = $this->pages->shareSecretRoute();
+        if ($canCreate && $shareSecretRoute !== null) {
+            $actions[] = new Action('custom', VaultPages::label('vault.scope.share_secret_link'), $this->url($shareSecretRoute), variant: 'secondary', attributes: ['data-testid' => 'vault-share-secret']);
+        }
         // 2.7: Password health for members with `health` (the caller checks that the health route exists).
         if ($canHealth) {
             $actions[] = new Action('custom', VaultPages::label('vault.scope.health_link'), $this->scopeUrl($routes, 'health', $scope), variant: 'secondary', attributes: ['data-testid' => 'vault-health-link']);
@@ -498,7 +503,7 @@ final readonly class VaultPageFactory
             ],
             rows: $items,
             filters: $searchForm,
-            rowActions: fn (VaultItem $item): array => $this->scopeItemActions($routes, $item, $permissions[$item->getId()] ?? null, $trashForms),
+            rowActions: fn (VaultItem $item): array => $this->scopeItemActions($routes, $scope, $item, $permissions[$item->getId()] ?? null, $trashForms),
             pagination: $pagination,
             empty: new EmptyState(null, VaultPages::label('vault.empty.items'), $canCreate && $this->pages->headerActionsInPageMenu() ? $this->newItemAction('primary') : null, 'lock'),
             filtersClearHref: $this->scopeUrl($routes, 'scope_items', $scope),
@@ -566,7 +571,7 @@ final readonly class VaultPageFactory
                 new Column('status', VaultPages::label('vault.health.status')),
             ],
             rows: $report->items,
-            rowActions: fn (VaultHealthItemResult $result): array => [Action::view($this->url($routes['item_view']['name'], ['id' => $result->itemId]), VaultPages::label('vault.action.view'))],
+            rowActions: fn (VaultHealthItemResult $result): array => [Action::view($this->scopeItemUrl($routes, 'item_view', $scope, $result->itemId), VaultPages::label('vault.action.view'))],
             empty: new EmptyState(null, VaultPages::label('vault.health.empty')),
             bundle: VaultPages::BUNDLE,
             layout: $this->pages->layout(),
@@ -775,12 +780,12 @@ final readonly class VaultPageFactory
      *
      * @return list<Action>
      */
-    private function scopeItemActions(array $routes, VaultItem $item, ?VaultPermission $permission, array $trashForms): array
+    private function scopeItemActions(array $routes, string $scope, VaultItem $item, ?VaultPermission $permission, array $trashForms): array
     {
         $id      = $item->getId();
-        $actions = [Action::view($this->url($routes['item_view']['name'], ['id' => $id]), VaultPages::label('vault.action.view'))];
+        $actions = [Action::view($this->scopeItemUrl($routes, 'item_view', $scope, $id), VaultPages::label('vault.action.view'))];
         if ($permission?->allowsWrite() === true) {
-            $actions[] = Action::edit($this->url($routes['item_edit']['name'], ['id' => $id]), VaultPages::label('vault.action.edit'));
+            $actions[] = Action::edit($this->scopeItemUrl($routes, 'item_edit', $scope, $id), VaultPages::label('vault.action.edit'));
         }
         if ($permission?->allowsAdmin() === true) {
             if ($this->pages->sharingEnabled()) {
@@ -822,6 +827,18 @@ final readonly class VaultPageFactory
         return $this->scopeUrls instanceof VaultScopeUrlGenerator
             ? $this->scopeUrls->generate($routes, $key, $scope, $params)
             : $this->url($routes[$key]['name'], ['scope' => $scope] + array_filter($params, static fn (?string $v): bool => $v !== null && $v !== ''));
+    }
+
+    /**
+     * URL of a scope item's page (`item_view`, `item_edit`): on the host mount of its scope when one serves it.
+     *
+     * @param array<string, array{path: string, name: string}> $routes
+     */
+    private function scopeItemUrl(array $routes, string $key, string $scope, string $id): string
+    {
+        return $this->scopeUrls instanceof VaultScopeUrlGenerator
+            ? $this->scopeUrls->generate($routes, $key, $scope, ['id' => $id])
+            : $this->url($routes[$key]['name'], ['id' => $id]);
     }
 
     /**

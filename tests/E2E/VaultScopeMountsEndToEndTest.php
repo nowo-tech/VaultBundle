@@ -67,7 +67,7 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         self::assertStringContainsString('Project ' . self::SCOPE, $html);
         self::assertCount(0, $crawler->filterXPath('//h1[contains(., "Shared vault")]'), 'No kit page header.');
         $hostActions = $crawler->filterXPath('//*[@data-testid="host-action"]')->each(static fn ($n): string => $n->text());
-        self::assertSame(['vault-new-item', 'vault-add-folder', 'vault-health-link'], $hostActions);
+        self::assertSame(['vault-new-item', 'vault-add-folder', 'vault-share-secret', 'vault-health-link'], $hostActions);
         self::assertCount(0, $crawler->filterXPath('//*[@data-testid="vault-health-link"]'));
 
         // Item 4: no toolbar while empty and unfiltered; the lock icon and the host note under the empty state.
@@ -107,8 +107,8 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filterXPath('//*[@data-testid="host-project-header"]'));
         $form = $crawler->filterXPath('//form[.//input[@name="vault_item_form[title]"]]')->form([
-            'vault_item_form[title]'    => 'Stripe',
-            'vault_item_form[password]' => 'MountSecret-Value-42',
+            'vault_item_form[title]'    => 'Acme portal',
+            'vault_item_form[password]' => 'not-a-secret-fixture-42',
         ]);
         $values                              = $form->getPhpValues();
         $values['vault_item_form']['folder'] = $folderId;
@@ -119,7 +119,7 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         $crawler = $client->request('GET', self::MOUNT);
         self::assertResponseIsSuccessful();
         $html = (string) $client->getResponse()->getContent();
-        self::assertStringNotContainsString('MountSecret-Value-42', $html, 'No secret value in the list.');
+        self::assertStringNotContainsString('not-a-secret-fixture-42', $html, 'No secret value in the list.');
 
         // Item 3: one toolbar card with folder chips, the search and tag chips, all on the mount.
         $toolbar = $crawler->filterXPath('//*[@data-testid="vault-scope-toolbar"]');
@@ -145,10 +145,10 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         $crawler = $client->request('GET', self::MOUNT . '/health');
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filterXPath('//*[@data-testid="host-project-header"]'));
-        self::assertStringNotContainsString('MountSecret-Value-42', (string) $client->getResponse()->getContent());
+        self::assertStringNotContainsString('not-a-secret-fixture-42', (string) $client->getResponse()->getContent());
 
         // Saving a scope item from its edit page goes back to the mount.
-        $item    = self::getContainer()->get(VaultItemCreator::class)->createInScope($this->managed($alice), VaultItemType::Login, 'Runbook', self::SCOPE, ['password' => 'p']);
+        $item    = self::getContainer()->get(VaultItemCreator::class)->createInScope($this->managed($alice), VaultItemType::Login, 'Runbook', self::SCOPE, ['password' => 'not-a-secret-fixture-p']);
         $crawler = $client->request('GET', '/tools/vault/items/' . $item->getId() . '/edit');
         $client->submit($crawler->filterXPath('//form[.//input[@name="vault_item_form[title]"]]')->form(['vault_item_form[title]' => 'Runbook v2']));
         self::assertResponseRedirects(self::MOUNT);
@@ -223,7 +223,7 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         $bob    = $this->createUser('bob@example.com');
         $this->member($alice, new VaultScopeAccess(VaultPermission::Admin, create: true));
         $this->member($bob, new VaultScopeAccess(VaultPermission::Read));
-        self::getContainer()->get(VaultItemCreator::class)->createInScope($this->managed($alice), VaultItemType::Login, 'Stripe', self::SCOPE, ['password' => 'p']);
+        self::getContainer()->get(VaultItemCreator::class)->createInScope($this->managed($alice), VaultItemType::Login, 'Acme portal', self::SCOPE, ['password' => 'not-a-secret-fixture-p']);
         $client->loginUser($bob);
 
         $crawler = $client->request('GET', self::MOUNT);
@@ -252,7 +252,7 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertCount(0, $crawler->filterXPath('//*[@data-testid="vault-new-item-card"]'), 'Empty list: the empty state carries it.');
 
-        $this->createItem($alice, 'Mine', VaultItemType::Login, ['password' => 'p']);
+        $this->createItem($alice, 'Mine', VaultItemType::Login, ['password' => 'not-a-secret-fixture-p']);
         $crawler = $client->request('GET', '/tools/vault/items');
         self::assertResponseIsSuccessful();
         $card = $crawler->filterXPath('//*[@data-testid="vault-new-item-card"]');
@@ -262,8 +262,82 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         self::assertCount(0, $crawler->filterXPath('//*[@data-testid="vault-scope-context"]'), 'No owner context on personal pages.');
     }
 
-    private function member(User $user, VaultScopeAccess $access): void
+    public function testShareSecretActionIsGatedByCreateAndPointsToTheHostRoute(): void
     {
-        TestScopeAccessResolver::$members[(string) $user->getId()][self::SCOPE] = $access;
+        $client = $this->bootClient();
+        $alice  = $this->createUser('alice@example.com');
+        $bob    = $this->createUser('bob@example.com');
+        $this->member($alice, new VaultScopeAccess(VaultPermission::Admin, create: true));
+        $this->member($bob, new VaultScopeAccess(VaultPermission::Read));
+
+        $client->loginUser($alice);
+        $crawler = $client->request('GET', self::MOUNT);
+        self::assertContains('vault-share-secret', $crawler->filterXPath('//*[@data-testid="host-action"]')->each(static fn ($n): string => $n->text()));
+
+        $client->loginUser($bob);
+        $crawler = $client->request('GET', self::MOUNT);
+        self::assertResponseIsSuccessful();
+        self::assertNotContains('vault-share-secret', $crawler->filterXPath('//*[@data-testid="host-action"]')->each(static fn ($n): string => $n->text()));
+    }
+
+    public function testItemPagesStayOnTheMountAndNeverCrossScopes(): void
+    {
+        $client = $this->bootClient();
+        $alice  = $this->createUser('alice@example.com');
+        $this->member($alice, new VaultScopeAccess(VaultPermission::Admin, true, true, true));
+        $this->member($alice, new VaultScopeAccess(VaultPermission::Admin, true, true, true), 'project-8');
+        $creator  = self::getContainer()->get(VaultItemCreator::class);
+        $mine     = $creator->createInScope($this->managed($alice), VaultItemType::Login, 'Acme portal', self::SCOPE, ['password' => 'not-a-secret-fixture-p']);
+        $other    = $creator->createInScope($this->managed($alice), VaultItemType::Login, 'Other portal', 'project-8', ['password' => 'not-a-secret-fixture-p']);
+        $personal = $this->createItem($alice, 'Personal', VaultItemType::Login, ['password' => 'not-a-secret-fixture-p']);
+        unset(TestScopeAccessResolver::$members[(string) $alice->getId()]['project-8']);
+        $client->loginUser($alice);
+
+        // The list links the item on the mount; its view and edit pages carry the owner context.
+        $crawler = $client->request('GET', self::MOUNT);
+        self::assertSame(self::MOUNT . '/items/' . $mine->getId(), $crawler->filterXPath('//a[normalize-space(.)="Acme portal"]')->attr('href'));
+        $crawler = $client->request('GET', self::MOUNT . '/items/' . $mine->getId());
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filterXPath('//*[@data-testid="host-project-header"]'));
+        self::assertStringNotContainsString('not-a-secret-fixture-p', (string) $client->getResponse()->getContent());
+        $crawler = $client->request('GET', self::MOUNT . '/items/' . $mine->getId() . '/edit');
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filterXPath('//*[@data-testid="host-project-header"]'));
+        $client->submit($crawler->filterXPath('//form[.//input[@name="vault_item_form[title]"]]')->form(['vault_item_form[title]' => 'Acme portal 2']));
+        self::assertResponseRedirects(self::MOUNT);
+
+        // An item of another scope (or a personal one) is not found on this mount, even with a scope in the query.
+        foreach ([$other, $personal] as $item) {
+            foreach (['', '/edit'] as $suffix) {
+                $client->request('GET', self::MOUNT . '/items/' . $item->getId() . $suffix . '?scope=project-8');
+                self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND, $item->getId() . $suffix);
+            }
+        }
+        $client->request('POST', self::MOUNT . '/items/' . $other->getId() . '/edit', ['vault_item_form' => ['title' => 'Hijack']]);
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+        $client->request('GET', self::MOUNT . '/items/00000000-0000-4000-8000-000000000000');
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+
+        // A non-member of the item's own mount gets the deny status, never the item.
+        $client->request('GET', '/projects/8/vault/items/' . $other->getId());
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    public function testFallbackRedirectFollowsThePagesOwnPermissionCheck(): void
+    {
+        $client = $this->bootClient();
+        $alice  = $this->createUser('alice@example.com');
+        // A member without the catalogue, health and create rights: denied (404), not redirected.
+        $this->member($alice, new VaultScopeAccess(VaultPermission::Read));
+        $client->loginUser($alice);
+        foreach (['/catalogue', '/health', '/items/new/login'] as $path) {
+            $client->request('GET', '/tools/vault/scopes/' . self::SCOPE . $path);
+            self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND, $path);
+        }
+    }
+
+    private function member(User $user, VaultScopeAccess $access, string $scope = self::SCOPE): void
+    {
+        TestScopeAccessResolver::$members[(string) $user->getId()][$scope] = $access;
     }
 }

@@ -11,6 +11,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use function array_filter;
 use function array_keys;
 use function array_map;
+use function in_array;
 use function sprintf;
 use function strval;
 
@@ -37,7 +38,14 @@ final readonly class VaultScopeUrlGenerator
         'scope_folder_create' => ['/folders', 'folder_create'],
         'catalogue'           => ['/catalogue', 'catalogue'],
         'health'              => ['/health', 'health'],
+        // 2.7 (spec item 3): the item pages keep the scope context. `{itemId}` (not `{id}`: that is the host's own
+        // placeholder, e.g. the project id); VaultScopeMountListener hands it to the controller as `id`.
+        'item_view' => ['/items/{itemId}', 'item_view'],
+        'item_edit' => ['/items/{itemId}/edit', 'item_edit'],
     ];
+
+    /** Mounted keys of the item pages: their fallback routes (`/items/{id}`) carry no scope. */
+    public const ITEM_ROUTES = ['item_view', 'item_edit'];
 
     /**
      * @param list<array{prefix: string, name_prefix: string, resolver: string, requirements: array<string, string>}> $mounts
@@ -58,9 +66,36 @@ final readonly class VaultScopeUrlGenerator
      */
     public function generate(array $routes, string $key, string $scope, array $parameters = [], int $referenceType = UrlGeneratorInterface::ABSOLUTE_PATH): string
     {
+        if (in_array($key, self::ITEM_ROUTES, true)) {
+            return $this->generateItem($routes, $key, $scope, $parameters, $referenceType);
+        }
         [$name, $routeParameters] = $this->route($routes, $key, $scope);
 
         return $this->urlGenerator->generate($name, $routeParameters + array_filter($parameters, static fn (string|int|null $v): bool => $v !== null && $v !== ''), $referenceType);
+    }
+
+    /**
+     * URL of an item page (`item_view`, `item_edit`) of a scope item: on the mount that serves the scope (`id` becomes
+     * the route's `itemId`), else on the item's own route, which carries no scope (the item decides its scope, never
+     * the URL).
+     *
+     * @param array<string, array{path: string, name: string}> $routes
+     * @param array<string, int|string|null> $parameters
+     */
+    private function generateItem(array $routes, string $key, string $scope, array $parameters, int $referenceType): string
+    {
+        $parameters = array_filter($parameters, static fn (string|int|null $v): bool => $v !== null && $v !== '');
+        $mount      = $this->mountFor($scope);
+        if ($mount === null) {
+            return $this->urlGenerator->generate($routes[$key]['name'] ?? throw new LogicException(sprintf('Unknown vault scope route "%s".', $key)), $parameters, $referenceType);
+        }
+
+        if (isset($parameters['id'])) {
+            $parameters['itemId'] = $parameters['id'];
+            unset($parameters['id']);
+        }
+
+        return $this->urlGenerator->generate($this->mountRouteName($mount[0], $key), $mount[1] + $parameters, $referenceType);
     }
 
     /**

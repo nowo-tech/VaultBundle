@@ -118,13 +118,16 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Core\User\UserCheckerInterface;
 
+use function array_column;
 use function array_key_exists;
+use function array_merge;
 use function in_array;
 use function interface_exists;
 use function is_array;
 use function is_bool;
 use function is_string;
 use function rtrim;
+use function sprintf;
 
 /**
  * Loads the bundle configuration, registers parameters and wires repositories, security and integrations.
@@ -240,6 +243,7 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $container->setParameter('nowo_vault.web_ui.scope_page_header', (bool) $config['web_ui']['scope_page_header']);
         $container->setParameter('nowo_vault.web_ui.scope_list_toolbar', (bool) $config['web_ui']['scope_list_toolbar']);
         $container->setParameter('nowo_vault.web_ui.empty_note_template', $config['web_ui']['empty_note_template']);
+        $container->setParameter('nowo_vault.web_ui.share_secret_route', $config['web_ui']['share_secret_route']);
         $container->setParameter('nowo_vault.sharing.enabled', (bool) $config['sharing']['enabled']);
         // 1.18.0 database.conditional_mapping: the entities / tables of disabled features (ConditionalMappingPass).
         $unmappedClasses = [];
@@ -264,7 +268,7 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $container->setParameter('nowo_vault.entity_manager', $emName);
         $container->setParameter('nowo_vault.grants.temporary', $config['grants']['temporary']);
         $container->setParameter('nowo_vault.grants.temporary.ui', (bool) $config['grants']['temporary']['ui']);
-        $this->registerScopes($config['scopes'], $config['catalogue'], $config['health']['enabled'], $container);
+        $this->registerScopes($config['scopes'], $config['catalogue'], $config['health']['enabled'], $container, array_merge(array_column($config['routes'], 'name'), array_column($config['browser_extension']['routes'], 'name')));
         $this->registerHealth($config['health'], $container);
         $this->registerExport($config['export'], $container);
         $this->registerReveal($config['reveal'], $container);
@@ -508,9 +512,19 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
      *
      * @param array{enabled: bool, access_resolver: string|null, routes: list<array{prefix: string, name_prefix: string, resolver: string, requirements: array<string, string>}>, fallback_redirect: bool} $scopes
      * @param array{enabled: bool, per_page: int} $catalogue
+     * @param list<string> $reservedRouteNames the configured `routes.*.name` and `browser_extension.routes.*.name`
      */
-    private function registerScopes(array $scopes, array $catalogue, bool $health, ContainerBuilder $container): void
+    private function registerScopes(array $scopes, array $catalogue, bool $health, ContainerBuilder $container, array $reservedRouteNames = []): void
     {
+        // 2.7 (ZKK-I1): a mount's route names (<name_prefix>_items…) must not replace one of the bundle's own routes.
+        foreach ($scopes['routes'] as $mount) {
+            foreach (VaultScopeUrlGenerator::MOUNT_ROUTES as [, $suffix]) {
+                if (in_array($mount['name_prefix'] . '_' . $suffix, $reservedRouteNames, true)) {
+                    throw new LogicException(sprintf('nowo_vault.scopes.routes name_prefix "%s" collides with the bundle route "%s": pick another name_prefix.', $mount['name_prefix'], $mount['name_prefix'] . '_' . $suffix));
+                }
+            }
+        }
+
         $resolverId = $scopes['access_resolver'] ?? null;
         if ($scopes['enabled'] && (!is_string($resolverId) || $resolverId === '')) {
             throw new LogicException('nowo_vault.scopes.enabled requires nowo_vault.scopes.access_resolver (a service implementing VaultScopeAccessProviderInterface).');

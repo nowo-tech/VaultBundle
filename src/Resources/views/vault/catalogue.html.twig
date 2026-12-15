@@ -76,7 +76,7 @@
     {% set _cell = nowo_ui_class('table_cell', _b) %}
     <td class="{{ _cell }}" data-label="{{ 'vault.list.title'|trans }}" data-required="1" data-testid="vault-catalogue-title">
         {% if row.viewerHasAccess %}
-            <a href="{{ path(routes.item_view.name, {id: row.id}) }}">{{ row.title }}</a>
+            <a href="{{ nowo_vault_scope_path(routes, 'item_view', scope, {id: row.id}) }}">{{ row.title }}</a>
         {% else %}
             {{ row.title }}
         {% endif %}

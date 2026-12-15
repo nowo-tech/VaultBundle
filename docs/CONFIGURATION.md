@@ -245,6 +245,7 @@ The manage pages follow the UiKit page contract (REQ-UI-003): each page extends 
 | `web_ui.scope_context_template` | `null` | 2.7.0: Twig template rendered above the scope pages (scope list, new scope item, catalogue, health; block `vault_scope_context`; variables `scope`, `page`), e.g. the owner project's header and tabs |
 | `web_ui.scope_page_header` | `true` | 2.7.0: `false` hides the UiKit page header of the scope pages (the host draws its own). The header actions stay in `page.header.actions` for the host's page-actions menu, and their dialogs stay on the page |
 | `web_ui.scope_list_toolbar` | `false` | 2.7.0: one toolbar card on the scope list: folder chips (only with folders), the search (not folded) and tag chips, instead of the Folders / Tags cards and a separate filter card. *Add folder* becomes a header action that opens a dialog (`vault-folder-dialog`). No toolbar while the list is empty and unfiltered |
+| `web_ui.share_secret_route` | `null` | 2.7.0: name of a host route (without parameters) offered as a *Share secret* header action of the scope list, shown to members who may create items (`data-testid="vault-share-secret"`). `null` = no action |
 | `web_ui.empty_note_template` | `null` | 2.7.0: Twig template rendered right under the empty state of the scope list (`scope`, `page`) |
 | `web_ui.templates.<page>` | `{}` | Per-page template override: `home`, `items`, `item_form`, `trash`, `shared`, `share`, `runtime_config`, `scope_items`, `catalogue` (1.16.0). Unknown page ids are rejected |
 
@@ -502,7 +503,7 @@ nowo_vault:
 ```
 
 | `scopes.routes` | `[]` | 2.7.0: host mounts of the scope pages (see below). Requires `enabled` |
-| `scopes.fallback_redirect` | `false` | 2.7.0: with `routes`, a GET of a `/scopes/{scope}` page whose scope a mount serves answers **301** to the mounted URL (query string kept). The redirect happens after the membership check, so a non-member gets the deny status, not the mount |
+| `scopes.fallback_redirect` | `false` | 2.7.0: with `routes`, a GET of a `/scopes/{scope}` page whose scope a mount serves answers **301** to the mounted URL (query string kept). The redirect happens after the membership check and after the page's own permission check (create, catalogue, health), so a non-member or a member without that right gets the deny status, not the mount |
 
 The resolver returns, for a user and a scope key, `null` (not a member: no access to anything in the scope, grants
 included) or a `VaultScopeAccess` (`baseline` permission on every scope item or `null` for explicit grants only,
@@ -533,6 +534,15 @@ nowo_vault:
 | `<name_prefix>_folder_create` | `<prefix>/folders` | POST |
 | `<name_prefix>_catalogue` | `<prefix>/catalogue` (with `catalogue.enabled`) | GET |
 | `<name_prefix>_health` | `<prefix>/health` (with `health.enabled`) | GET |
+| `<name_prefix>_item_view` | `<prefix>/items/{itemId}` | GET |
+| `<name_prefix>_item_edit` | `<prefix>/items/{itemId}/edit` | GET, POST |
+
+The item pages keep the scope context. The item must belong to the scope the mount resolved, otherwise the answer is
+404 (the item of another scope, a personal item and an unknown id look the same). A scope is never read from the query
+string. The item pages use `{itemId}` in the route, so the host prefix may keep `{id}` for its own parameter, and the
+prefix must not use `{scope}`, `{type}` or `{itemId}`. Placeholders must start with a letter: `{_controller}`,
+`{_format}` and the like are routing attributes and are refused. A `name_prefix` whose route names would replace a
+route of the bundle (for example `nowo_vault`, which would give `nowo_vault_items`) is refused at compile time.
 
 The import prefix of the `nowo_vault` routes applies to the mounts. `web_ui.path_prefix` does not.
 
@@ -554,8 +564,16 @@ final class ProjectScopeRoutes implements VaultScopeRouteResolverInterface
 ```
 
 It is a mapping, not an access check. On a mounted request the bundle maps the parameters to the scope key at
-`kernel.controller` (after the firewall). A refused mapping or an invalid key answers 404. The scope controller then
-checks membership through `scopes.access_resolver`, exactly as on the `/scopes/{scope}` routes. Every scope URL the
+`kernel.controller` (after the firewall). A refused mapping or an invalid key is answered like a non-member: without a
+signed-in user (or without vault access) the firewall entry point applies, otherwise the configured
+`security.deny_status` (403 by default, 404 when set), so an unknown id and a project you do not belong to give the
+same status. The scope controller then checks membership through `scopes.access_resolver`, exactly as on the
+`/scopes/{scope}` routes.
+
+**Keep resolvers pure mappings.** `scopeFor()` must not look the id up in the host's database to decide existence or
+visibility, and must not throw for unknown ids: return `null` and let the bundle answer. Cover the mount prefix with
+`access_control` in the host's `security.yaml` (for example `^/projects` with `ROLE_USER`), so anonymous requests are
+sent to the login before any mapping runs. Every scope URL the
 bundle generates goes to the first mount whose `parametersFor()` serves the scope: links, chips, form actions,
 pagers, back links and the redirects after a save. In templates, use `nowo_vault_scope_path(routes, key, scope, params)`.
 Keep both methods cheap and stateless: they run for every generated scope URL and must hold no per-request memo

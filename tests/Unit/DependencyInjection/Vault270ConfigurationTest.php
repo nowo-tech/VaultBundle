@@ -10,6 +10,7 @@ use Nowo\VaultBundle\DependencyInjection\VaultExtension;
 use Nowo\VaultBundle\EventListener\VaultScopeMountListener;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\Tests\Support\SodiumVaultPayloadCryptographerTestKey;
+use Nowo\VaultBundle\Ui\VaultPages;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -96,9 +97,27 @@ final class Vault270ConfigurationTest extends TestCase
         yield 'relative prefix' => [['prefix' => 'projects/{id}/vault'], 'prefix must be an absolute path'];
         yield 'trailing slash' => [['prefix' => '/projects/{id}/vault/'], 'prefix must be an absolute path'];
         yield 'partial placeholder' => [['prefix' => '/projects/p{id}'], 'prefix must be an absolute path'];
-        yield 'scope placeholder' => [['prefix' => '/x/{scope}'], 'must not use {scope} or {type}'];
-        yield 'type placeholder' => [['prefix' => '/x/{type}'], 'must not use {scope} or {type}'];
+        yield 'scope placeholder' => [['prefix' => '/x/{scope}'], 'must not use {scope}, {type} or {itemId}'];
+        yield 'type placeholder' => [['prefix' => '/x/{type}'], 'must not use {scope}, {type} or {itemId}'];
+        yield 'item id placeholder' => [['prefix' => '/x/{itemId}'], 'must not use {scope}, {type} or {itemId}'];
+        yield 'routing attribute placeholder' => [['prefix' => '/x/{_controller}'], 'starting with a letter'];
+        yield 'format placeholder' => [['prefix' => '/x/{_format}'], 'starting with a letter'];
         yield 'name prefix' => [['name_prefix' => '1-bad'], 'name_prefix must match'];
+    }
+
+    public function testNamePrefixCollidingWithABundleRouteIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('name_prefix "nowo_vault" collides with the bundle route "nowo_vault_items"');
+        $this->load(['scopes' => ['enabled' => true, 'access_resolver' => 'app.scope_access', 'routes' => [['name_prefix' => 'nowo_vault'] + self::MOUNT]]]);
+    }
+
+    public function testShareSecretRouteIsWiredIntoThePages(): void
+    {
+        $container = $this->load(['web_ui' => ['share_secret_route' => 'app_share_secret']]);
+
+        self::assertSame('app_share_secret', $container->getParameter('nowo_vault.web_ui.share_secret_route'));
+        self::assertSame('%nowo_vault.web_ui.share_secret_route%', $container->getDefinition(VaultPages::class)->getArgument('$shareSecretRoute'));
     }
 
     public function testDuplicateNamePrefixesAreRefused(): void
