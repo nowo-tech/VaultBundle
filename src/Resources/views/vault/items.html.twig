@@ -9,6 +9,7 @@
   Data blocks filled: nowo_ui_list_filters (folders and tags panels, then the default search region),
   nowo_ui_list_row (cells). 1.18.0: block vault_host_note under the page header (web_ui.host_note_template); the
   Shared badge and the Share actions are left out with sharing.enabled false.
+  2.7: nowo_vault_card_primary (interim CARD-PRIMARY, ui/_card_primary_action.html.twig) after the search region.
 #}
 {% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoVaultBundle' %}
@@ -89,6 +90,8 @@
     {% endif %}
 
     {{ parent() }}
+    {#- 2.7 interim CARD-PRIMARY: "New item" again at the top right of the list (web_ui.header_actions: page_actions) -#}
+    {% if page.rows is not empty %}{{ include('@NowoVaultBundle/ui/_card_primary_action.html.twig', {bundle: _b}) }}{% endif %}
 {% endblock %}
 
 {% block nowo_ui_list_row %}

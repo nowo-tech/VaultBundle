@@ -11,6 +11,7 @@ use Nowo\VaultBundle\Controller\VaultManageController;
 use Nowo\VaultBundle\Controller\VaultRevealController;
 use Nowo\VaultBundle\Controller\VaultRuntimeConfigController;
 use Nowo\VaultBundle\Controller\VaultScopeController;
+use Nowo\VaultBundle\EventListener\VaultScopeMountListener;
 use ReflectionClass;
 use ReflectionMethod;
 use Symfony\Component\Config\Loader\Loader;
@@ -27,6 +28,7 @@ use function in_array;
  * configuration key in the {@see self::ROUTE_KEY_OPTION} option. The loader keeps the public configuration contract:
  * the path and name of every route come from `nowo_vault.routes.<key>` / `nowo_vault.browser_extension.routes.<key>`
  * (runtime config when enabled) and `web_ui.path_prefix` (formerly `route_prefix`) is prepended, exactly as before the attributes existed.
+ * 2.7: the scope pages are mounted again under each `scopes.routes` host prefix ({@see self::addScopeMountRoutes()}).
  */
 final class VaultRouteLoader extends Loader
 {
@@ -67,6 +69,12 @@ final class VaultRouteLoader extends Loader
         private readonly array $enabledOptionalRouteKeys = [],
         /** `sharing.enabled` (1.18.0): false leaves out {@see self::SHARING_ROUTE_KEYS}. */
         private readonly bool $sharingEnabled = true,
+        /**
+         * 2.7 `scopes.routes`: host mounts of the scope pages ({@see VaultScopeUrlGenerator::MOUNT_ROUTES}).
+         *
+         * @var list<array{prefix: string, name_prefix: string, resolver: string, requirements: array<string, string>}>
+         */
+        private readonly array $scopeMounts = [],
     ) {
     }
 
@@ -85,6 +93,7 @@ final class VaultRouteLoader extends Loader
         if ($this->webUiEnabled) {
             $this->addControllerRoutes($collection, VaultManageController::class, $routes, $routePrefix);
             $this->addControllerRoutes($collection, VaultScopeController::class, $routes, $routePrefix);
+            $this->addScopeMountRoutes($collection, $routes);
             $this->addControllerRoutes($collection, VaultRevealController::class, $routes, $routePrefix);
             $this->addControllerRoutes($collection, VaultExportController::class, $routes, $routePrefix);
 
@@ -106,6 +115,64 @@ final class VaultRouteLoader extends Loader
     public function supports(mixed $resource, ?string $type = null): bool
     {
         return $type === 'nowo_vault';
+    }
+
+    /**
+     * 2.7: the scope pages again under every host mount (`<prefix><suffix>`, named `<name_prefix>_<suffix>`), same
+     * controller actions, methods and requirements, plus the mount's own placeholder requirements. The mount index is
+     * a route default ({@see VaultScopeUrlGenerator::MOUNT_ATTRIBUTE}); {@see VaultScopeMountListener} resolves it to
+     * the `scope` argument. Only the scope routes of enabled features are mounted.
+     *
+     * @param array<string, array{path: string, name: string}> $configuredRoutes
+     */
+    private function addScopeMountRoutes(RouteCollection $collection, array $configuredRoutes): void
+    {
+        if ($this->scopeMounts === []) {
+            return;
+        }
+
+        // The scope pages live on the scope controller, the item view / edit pages on the manage controller.
+        foreach ([VaultScopeController::class, VaultManageController::class] as $controller) {
+            $this->addScopeMountControllerRoutes($collection, $controller, $configuredRoutes);
+        }
+    }
+
+    /**
+     * @param class-string $controller
+     * @param array<string, array{path: string, name: string}> $configuredRoutes
+     */
+    private function addScopeMountControllerRoutes(RouteCollection $collection, string $controller, array $configuredRoutes): void
+    {
+        foreach ((new ReflectionClass($controller))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            foreach ($method->getAttributes(RouteAttribute::class) as $attribute) {
+                $declared = $attribute->newInstance();
+                $key      = (string) ($declared->options[self::ROUTE_KEY_OPTION] ?? '');
+                if (!isset(VaultScopeUrlGenerator::MOUNT_ROUTES[$key], $configuredRoutes[$key]) || (in_array($key, self::OPTIONAL_ROUTE_KEYS, true) && !in_array($key, $this->enabledOptionalRouteKeys, true))) {
+                    continue;
+                }
+
+                $requirements = $declared->requirements;
+                unset($requirements['scope']);
+                if (isset($requirements['id']) && in_array($key, VaultScopeUrlGenerator::ITEM_ROUTES, true)) {
+                    // `{itemId}`: the host prefix keeps `{id}` for itself (e.g. the project id).
+                    $requirements = ['itemId' => $requirements['id']];
+                }
+                foreach ($this->scopeMounts as $index => $mount) {
+                    $collection->add(
+                        $mount['name_prefix'] . '_' . VaultScopeUrlGenerator::MOUNT_ROUTES[$key][1],
+                        new Route(
+                            $mount['prefix'] . VaultScopeUrlGenerator::MOUNT_ROUTES[$key][0],
+                            ['_controller' => $controller . '::' . $method->getName(), VaultScopeUrlGenerator::MOUNT_ATTRIBUTE => $index],
+                            $mount['requirements'] + $requirements,
+                            [],
+                            '',
+                            [],
+                            $declared->methods,
+                        ),
+                    );
+                }
+            }
+        }
     }
 
     /**

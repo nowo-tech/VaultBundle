@@ -29,10 +29,12 @@ use Nowo\VaultBundle\Form\VaultPasswordGeneratorType;
 use Nowo\VaultBundle\Form\VaultPersonalExportType;
 use Nowo\VaultBundle\Form\VaultRuntimeConfigType;
 use Nowo\VaultBundle\Form\VaultShareType;
+use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\Security\VaultScopeAccess;
 use Nowo\VaultBundle\Tests\App\Entity\User;
 use Nowo\VaultBundle\Tests\App\Kernel;
 use Nowo\VaultBundle\Tests\Stub\TestUser;
+use Nowo\VaultBundle\Twig\VaultScopeUrlExtension;
 use Nowo\VaultBundle\Ui\VaultPageFactory;
 use Nowo\VaultBundle\Ui\VaultPages;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
@@ -57,6 +59,12 @@ use function http_build_query;
  */
 final class PageFixtures
 {
+    /** 2.7 inline host template of the owner context slot (contract tests). */
+    public const SCOPE_CONTEXT_TEMPLATE = 'host/scope_context.html.twig';
+
+    /** 2.7 inline host template of the empty-state note (contract tests). */
+    public const EMPTY_NOTE_TEMPLATE = 'host/empty_note.html.twig';
+
     private static ?ContainerInterface $container = null;
 
     /**
@@ -422,7 +430,31 @@ final class PageFixtures
 
     public static function factory(?VaultPages $pages = null): VaultPageFactory
     {
-        return new VaultPageFactory(self::urlGenerator(), $pages ?? new VaultPages());
+        return new VaultPageFactory(self::urlGenerator(), $pages ?? new VaultPages(), new VaultScopeUrlGenerator(self::urlGenerator()));
+    }
+
+    /**
+     * 2.7: `nowo_vault_scope_path()` on the fixtures' URL generator (no host mount: the `/scopes/{scope}` routes).
+     */
+    public static function scopeUrlExtension(): VaultScopeUrlExtension
+    {
+        return new VaultScopeUrlExtension(new VaultScopeUrlGenerator(self::urlGenerator()));
+    }
+
+    /**
+     * 2.7: the scope pages with every Beacon VA-SCOPE-LAYOUT option on (page-actions header, owner context, no kit
+     * header (`$pageHeader` false; the contract fixtures keep it, their stub theme checks the header), list toolbar,
+     * empty-state note).
+     */
+    public static function scopeLayoutPages(bool $pageHeader = true): VaultPages
+    {
+        return new VaultPages(
+            headerActions: VaultPages::HEADER_ACTIONS_PAGE_ACTIONS,
+            scopeContextTemplate: self::SCOPE_CONTEXT_TEMPLATE,
+            scopePageHeader: $pageHeader,
+            scopeListToolbar: true,
+            emptyNoteTemplate: self::EMPTY_NOTE_TEMPLATE,
+        );
     }
 
     /**

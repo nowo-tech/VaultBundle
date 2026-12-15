@@ -76,7 +76,7 @@ final class VaultControllerGuardsTest extends WebTestCase
         self::assertSame(200, $controller->home()->getStatusCode());
 
         try {
-            $controller->viewItem($item->getId());
+            $controller->viewItem($request, $item->getId());
             self::fail('Anonymous item view must be denied.');
         } catch (AccessDeniedException) {
         }

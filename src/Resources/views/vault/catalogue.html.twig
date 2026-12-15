@@ -6,7 +6,9 @@
   Pagination; EmptyState).
   Also: scope, catalogue (VaultCataloguePage), tags (scope tags), itemTypes, activeType, activeTag, activeOwner (2.5.0,
   the creator filter or null), viewerId (2.5.0), searchQuery, routes.
-  Data blocks filled: nowo_ui_list_filters (type, tag and creator chips, then the default search region), nowo_ui_list_row.
+  Data blocks filled: nowo_ui_page_header (2.7: vault_scope_context, then the kit header unless web_ui.scope_page_header
+  is false), nowo_ui_list_filters (type, tag and creator chips, then the default search region), nowo_ui_list_row.
+  2.7: every scope URL goes through nowo_vault_scope_path() (the host mount of the scope, scopes.routes).
   Host block: vault_catalogue_row_actions, rendered in the access cell with `entry` (VaultCatalogueEntry) as its
   only variable; override it to offer "Request access" (the bundle renders no request UI and no secret link).
 #}
@@ -15,18 +17,24 @@
 
 {% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% endblock %}
 
+{#- 2.7: the host's owner context above the page; the kit header unless web_ui.scope_page_header is false -#}
+{% block nowo_ui_page_header %}
+    {% block vault_scope_context %}{{ include('@NowoVaultBundle/vault/_scope_context.html.twig') }}{% endblock %}
+    {% if nowo_vault_scope_page_header ?? true %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block nowo_ui_list_filters %}
     {% set _b = page.bundle %}
-    {% set _base = {scope: scope, q: searchQuery|default(''), owner: activeOwner|default('')}|filter(v => v) %}
+    {% set _base = {q: searchQuery|default(''), owner: activeOwner|default('')}|filter(v => v) %}
     <section class="{{ nowo_ui_class('card', _b) }} vault-panel" data-testid="vault-catalogue-types"{{ nowo_ui_attrs('card', _b) }}>
         <div class="{{ nowo_ui_class('card_body', _b) }}">
             <ul class="vault-chips" aria-label="{{ 'vault.list.type'|trans }}">
                 <li class="vault-chip">
-                    <a class="{{ nowo_ui_class(activeType is null ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ path(routes.catalogue.name, _base|merge(activeTag ? {tag: activeTag} : {})) }}"{% if activeType is null %} aria-current="page"{% endif %}>{{ 'vault.folder.all'|trans }}</a>
+                    <a class="{{ nowo_ui_class(activeType is null ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ nowo_vault_scope_path(routes, 'catalogue', scope, _base|merge(activeTag ? {tag: activeTag} : {})) }}"{% if activeType is null %} aria-current="page"{% endif %}>{{ 'vault.folder.all'|trans }}</a>
                 </li>
                 {% for type in itemTypes %}
                     <li class="vault-chip">
-                        <a class="{{ nowo_ui_class(activeType == type.value ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ path(routes.catalogue.name, _base|merge({type: type.value})|merge(activeTag ? {tag: activeTag} : {})) }}"{% if activeType == type.value %} aria-current="page"{% endif %}>{{ ('vault.type.' ~ type.value)|trans }}</a>
+                        <a class="{{ nowo_ui_class(activeType == type.value ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ nowo_vault_scope_path(routes, 'catalogue', scope, _base|merge({type: type.value})|merge(activeTag ? {tag: activeTag} : {})) }}"{% if activeType == type.value %} aria-current="page"{% endif %}>{{ ('vault.type.' ~ type.value)|trans }}</a>
                     </li>
                 {% endfor %}
             </ul>
@@ -34,25 +42,25 @@
                 <ul class="vault-chips" aria-label="{{ 'vault.tags.filter'|trans }}" data-testid="vault-catalogue-tags">
                     {% for tag in tags %}
                         <li class="vault-chip">
-                            <a class="{{ nowo_ui_class(activeTag == tag.id ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ path(routes.catalogue.name, _base|merge({tag: tag.id})|merge(activeType ? {type: activeType} : {})) }}"{% if activeTag == tag.id %} aria-current="page"{% endif %}>{{ tag.name }}</a>
+                            <a class="{{ nowo_ui_class(activeTag == tag.id ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ nowo_vault_scope_path(routes, 'catalogue', scope, _base|merge({tag: tag.id})|merge(activeType ? {type: activeType} : {})) }}"{% if activeTag == tag.id %} aria-current="page"{% endif %}>{{ tag.name }}</a>
                         </li>
                     {% endfor %}
                 </ul>
             {% endif %}
             {% if viewerId|default(null) is not null %}
                 {# 2.5.0: creator filter. "Created by me" passes the viewer's own id; a host link may pass another id (owner=…). #}
-                {% set _filters = {scope: scope, q: searchQuery|default('')}|filter(v => v)|merge(activeTag ? {tag: activeTag} : {})|merge(activeType ? {type: activeType} : {}) %}
+                {% set _filters = {q: searchQuery|default('')}|filter(v => v)|merge(activeTag ? {tag: activeTag} : {})|merge(activeType ? {type: activeType} : {}) %}
                 {% set _owner = activeOwner|default(null) %}
                 <ul class="vault-chips" aria-label="{{ 'vault.catalogue.owner_filter'|trans }}" data-testid="vault-catalogue-owners">
                     <li class="vault-chip">
-                        <a class="{{ nowo_ui_class(_owner is null ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ path(routes.catalogue.name, _filters) }}"{% if _owner is null %} aria-current="page"{% endif %}>{{ 'vault.catalogue.owner_any'|trans }}</a>
+                        <a class="{{ nowo_ui_class(_owner is null ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ nowo_vault_scope_path(routes, 'catalogue', scope, _filters) }}"{% if _owner is null %} aria-current="page"{% endif %}>{{ 'vault.catalogue.owner_any'|trans }}</a>
                     </li>
                     <li class="vault-chip">
-                        <a class="{{ nowo_ui_class(_owner is same as(viewerId) ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ path(routes.catalogue.name, _filters|merge({owner: viewerId})) }}"{% if _owner is same as(viewerId) %} aria-current="page"{% endif %} data-testid="vault-catalogue-owner-mine">{{ 'vault.catalogue.owner_mine'|trans }}</a>
+                        <a class="{{ nowo_ui_class(_owner is same as(viewerId) ? 'btn_primary' : 'btn_secondary', _b) }}" href="{{ nowo_vault_scope_path(routes, 'catalogue', scope, _filters|merge({owner: viewerId})) }}"{% if _owner is same as(viewerId) %} aria-current="page"{% endif %} data-testid="vault-catalogue-owner-mine">{{ 'vault.catalogue.owner_mine'|trans }}</a>
                     </li>
                     {% if _owner is not null and _owner is not same as(viewerId) %}
                         <li class="vault-chip">
-                            <a class="{{ nowo_ui_class('btn_primary', _b) }}" href="{{ path(routes.catalogue.name, _filters|merge({owner: _owner})) }}" aria-current="page">{{ 'vault.catalogue.owner_other'|trans }}</a>
+                            <a class="{{ nowo_ui_class('btn_primary', _b) }}" href="{{ nowo_vault_scope_path(routes, 'catalogue', scope, _filters|merge({owner: _owner})) }}" aria-current="page">{{ 'vault.catalogue.owner_other'|trans }}</a>
                         </li>
                     {% endif %}
                 </ul>
@@ -68,7 +76,7 @@
     {% set _cell = nowo_ui_class('table_cell', _b) %}
     <td class="{{ _cell }}" data-label="{{ 'vault.list.title'|trans }}" data-required="1" data-testid="vault-catalogue-title">
         {% if row.viewerHasAccess %}
-            <a href="{{ path(routes.item_view.name, {id: row.id}) }}">{{ row.title }}</a>
+            <a href="{{ nowo_vault_scope_path(routes, 'item_view', scope, {id: row.id}) }}">{{ row.title }}</a>
         {% else %}
             {{ row.title }}
         {% endif %}

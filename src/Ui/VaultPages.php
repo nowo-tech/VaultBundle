@@ -52,6 +52,17 @@ final readonly class VaultPages
      */
     public const TABLE_PARTIAL = '@NowoVaultBundle/ui/_table.html.twig';
 
+    /** Id of the folder dialog of the scope list toolbar (2.7, `web_ui.scope_list_toolbar`). */
+    public const FOLDER_DIALOG = 'vault-folder-dialog';
+
+    /**
+     * Interim CARD-PRIMARY mark (2.7, Beacon D-20261215-10): the header action carrying this attribute is drawn again
+     * at the top right of the list card ({@see VaultPageFactory::cardPrimaryAction()}). It stands in for UiKit's
+     * `View\Action::$cardPrimary` until the kit ships it; then the attribute becomes `cardPrimary: true` and the
+     * bundle's copy (`ui/_card_primary_action.html.twig`) goes away.
+     */
+    public const CARD_PRIMARY_ATTRIBUTE = 'data-vault-card-primary';
+
     /** Id of the shared confirm dialog of the folder and tag chips of the items list (one dialog for every chip). */
     public const CHIPS_CONFIRM_DIALOG = 'vault-chips-confirm';
 
@@ -88,7 +99,33 @@ final readonly class VaultPages
         private bool $destructiveActionsInMenu = false,
         /** 2.2 `web_ui.header_actions`: `buttons` (default) or `page_actions` (one New item entry opening the type chooser). */
         private string $headerActions = self::HEADER_ACTIONS_BUTTONS,
+        /** 2.7 `web_ui.scope_context_template`: rendered above the scope pages with `scope` (vault_scope_context block). */
+        private ?string $scopeContextTemplate = null,
+        /** 2.7 `web_ui.scope_page_header`: false hides the kit page header of the scope pages. */
+        private bool $scopePageHeader = true,
+        /** 2.7 `web_ui.scope_list_toolbar`: one toolbar card on the scope list, Add folder in a dialog. */
+        private bool $scopeListToolbar = false,
+        /** 2.7 `web_ui.empty_note_template`: rendered under the empty state of the scope list. */
+        private ?string $emptyNoteTemplate = null,
+        /** 2.7 `web_ui.share_secret_route`: host route of the *Share secret* header action of the scope list. */
+        private ?string $shareSecretRoute = null,
     ) {
+    }
+
+    /**
+     * Host route of the *Share secret* header action (`web_ui.share_secret_route`), null when off.
+     */
+    public function shareSecretRoute(): ?string
+    {
+        return $this->shareSecretRoute !== '' ? $this->shareSecretRoute : null;
+    }
+
+    /**
+     * Whether the scope list draws one toolbar card and opens *Add folder* in a dialog (`web_ui.scope_list_toolbar`).
+     */
+    public function scopeListToolbar(): bool
+    {
+        return $this->scopeListToolbar;
     }
 
     /**
@@ -157,6 +194,11 @@ final readonly class VaultPages
             // 1.18.0: the host note slot (vault_host_note block) and the share UI switch of the templates.
             'nowo_vault_host_note_template' => $this->hostNoteTemplate !== '' ? $this->hostNoteTemplate : null,
             'nowo_vault_sharing_enabled'    => $this->sharingEnabled,
+            // 2.7: owner context slot, kit header switch, scope list toolbar and empty-state note of the scope pages.
+            'nowo_vault_scope_context_template' => $this->scopeContextTemplate !== '' ? $this->scopeContextTemplate : null,
+            'nowo_vault_scope_page_header'      => $this->scopePageHeader,
+            'nowo_vault_scope_list_toolbar'     => $this->scopeListToolbar,
+            'nowo_vault_empty_note_template'    => $this->emptyNoteTemplate !== '' ? $this->emptyNoteTemplate : null,
         ];
     }
 

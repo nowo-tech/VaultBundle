@@ -56,6 +56,8 @@ the generator dialog).
 | Decrypted export | `count`, `formats`, `includeAttachments`, `routes` |
 | Runtime configuration | `routes`, `runtimeConfigRoute`, `dbUpdatedAt`, `hasDbEncryptionKey`, `hasYamlEncryptionKey`, `canStoreEncryptionKey`, `showOneTimeKeyWarning`, `form` |
 
+Since 2.7.0 the scope pages (scope vault, catalogue, health, and the item form of a new scope item) fill `nowo_ui_page_header`: the block `vault_scope_context` (`web_ui.scope_context_template`), then the kit header unless `web_ui.scope_page_header` is false. The scope vault also fills `nowo_ui_list_after` (`web_ui.empty_note_template` under the empty state) and gets `filtered` (folder / tag / search / page > 1). With `web_ui.scope_list_toolbar` its filters region is one toolbar card. Every page gets `nowo_vault_card_primary`, `nowo_vault_scope_context_template`, `nowo_vault_scope_page_header`, `nowo_vault_scope_list_toolbar` and `nowo_vault_empty_note_template`. Scope URLs are generated with `nowo_vault_scope_path(routes, key, scope, params)`.
+
 Every page also receives, since 1.18.0, `nowo_vault_sharing_enabled` (`sharing.enabled`) and `nowo_vault_host_note_template` (`web_ui.host_note_template`). The 1.x bridge variables `nowo_vault_legacy_layout` / `nowo_vault_legacy_blocks` were removed in 2.0.
 
 ## Unique pages
@@ -69,6 +71,9 @@ None: every page extends a scaffold.
 | `vault/_password_generator.html.twig` | Password generator fragment, answered by the GET of `password_generate` for UiKit's remote dialog (shell `vault-password-generator` on the home page) |
 | `ui/_row_actions.html.twig` | 1.18.0: UiKit `row_actions` partial of `NowoVaultBundle` (registered only with `web_ui.destructive_actions_in_menu`): delegates to the host / kit partial and draws the actions marked `data-vault-row-menu` (Move to trash) in a kebab menu (`menu` partial, icon `more`) |
 | `ui/_table.html.twig` | Lazy dialogs (UiKit `^2.68`): UiKit `table` partial of `NowoVaultBundle` (always registered; a host value wins): extends the host / kit `table` partial with `confirm_shared` on, so every vault table prints ONE shared confirm dialog (`nowo-ui-table-confirm`) instead of one per row; pass `confirm_shared: false` for the per-row dialogs |
+| `ui/_card_primary_action.html.twig` | 2.7.0 interim CARD-PRIMARY: draws `nowo_vault_card_primary` (`VaultPageFactory::cardPrimaryAction()`: the header action marked `data-vault-card-primary`, primary, test id `<testid>-card`) at the top right of the items / scope list; replaced by UiKit's `View\Action::$cardPrimary` once it ships |
+| `vault/_scope_context.html.twig` | 2.7.0: the owner context slot of the scope pages (`web_ui.scope_context_template` with `scope`, `page`), included by the `vault_scope_context` block |
+| `vault/_folder_dialog.html.twig` | 2.7.0: the folder dialog of the scope list toolbar (`vault-folder-dialog`, `VaultFolderCreateType`), opened by the *Add folder* header action |
 | `Form/vault_item_form_theme.html.twig` | Tag container of the item form when `nowo-tech/tag-input-bundle` is installed (`FormPage::formThemes`) |
 
 ## Layout

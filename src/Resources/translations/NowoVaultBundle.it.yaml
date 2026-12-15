@@ -226,6 +226,7 @@ vault:
             title: Cassaforte condivisa
             description: 'Voci di %scope%. L''accesso dipende dal tuo ruolo e dagli accessi che ti sono stati concessi.'
         health_link: Salute delle password
+        share_secret_link: Condividi un segreto
     catalogue:
         title: Catalogo
         description: 'Voci di %scope% a cui puoi chiedere l''accesso. Sono mostrati solo nomi, tipi, tag e la data dell''ultima modifica.'

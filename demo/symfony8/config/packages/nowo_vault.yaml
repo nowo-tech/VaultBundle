@@ -27,3 +27,20 @@ nowo_vault:
         index:
             path: /tools/vault
             name: nowo_vault_index
+
+    # 2.7 (Beacon VA-SCOPE-LAYOUT + CARD-PRIMARY): a demo project vault mounted at /projects/1/vault, drawn inside the
+    # host's project header (owner context slot, no kit header), with the scope list toolbar and the page-actions header.
+    scopes:
+        enabled: true
+        access_resolver: App\Vault\DemoScopeAccess
+        routes:
+            - { prefix: '/projects/{id}/vault', name_prefix: project_vault, resolver: App\Vault\DemoProjectScopeRoutes, requirements: { id: '\d+' } }
+        fallback_redirect: true
+    health:
+        enabled: true
+    web_ui:
+        header_actions: page_actions
+        scope_context_template: vault/scope_context.html.twig
+        scope_page_header: false
+        scope_list_toolbar: true
+        empty_note_template: vault/empty_note.html.twig

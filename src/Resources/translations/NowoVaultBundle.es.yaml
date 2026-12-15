@@ -226,6 +226,7 @@ vault:
             title: Bóveda compartida
             description: 'Entradas de %scope%. El acceso depende de tu rol en ella y de los permisos que te hayan concedido.'
         health_link: Salud de las contraseñas
+        share_secret_link: Compartir secreto
     catalogue:
         title: Catálogo
         description: 'Entradas de %scope% a las que puedes pedir acceso. Solo se muestran nombres, tipos, etiquetas y la fecha del último cambio.'

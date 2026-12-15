@@ -226,6 +226,7 @@ vault:
             title: Shared vault
             description: 'Entries owned by %scope%. Access depends on your role in it and on the access granted to you.'
         health_link: Password health
+        share_secret_link: Share secret
     catalogue:
         title: Catalogue
         description: 'Entries of %scope% you can ask access to. Only names, types, tags and the date of the last change are shown.'

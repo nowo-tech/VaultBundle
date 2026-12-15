@@ -160,3 +160,50 @@
 .vault-host-note {
     margin-bottom: 1rem;
 }
+
+/* 2.7 (web_ui.scope_list_toolbar): one toolbar card — folder chips and the list card's primary action, the search,
+   tag chips. The kit search form inside it drops its own card chrome. */
+.vault-scope-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+}
+
+.vault-scope-toolbar__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.vault-scope-toolbar [data-nowo-ui-filters] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+}
+
+/* 2.7 interim CARD-PRIMARY: the list's create action at the top right of the list card. */
+.vault-card-primary {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-end: 0.75rem;
+}
+
+.vault-scope-toolbar__head .vault-card-primary {
+    margin-inline-start: auto;
+    margin-block-end: 0;
+}
+
+/* 2.7 (web_ui.empty_note_template): the host note right under the empty state. */
+.vault-empty-note {
+    max-inline-size: 40rem;
+    margin-inline: auto;
+    text-align: center;
+}
+
+.vault-scope-context {
+    margin-block-end: 1rem;
+}

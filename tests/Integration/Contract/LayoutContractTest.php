@@ -67,7 +67,7 @@ final class LayoutContractTest extends TestCase
         $pages = new VaultPages('canonical.html.twig', $twig);
 
         self::assertSame('canonical.html.twig', $pages->layout());
-        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true], $pages->context([]));
+        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true, 'nowo_vault_scope_context_template' => null, 'nowo_vault_scope_page_header' => true, 'nowo_vault_scope_list_toolbar' => false, 'nowo_vault_empty_note_template' => null], $pages->context([]));
 
         $html = $twig->render('@NowoVaultBundle/vault/trash.html.twig', PageFixtures::trash(false, PageFixtures::factory($pages)));
         self::assertStringContainsString('<div data-host-canonical><title>Trash</title>', $html);
@@ -99,7 +99,7 @@ final class LayoutContractTest extends TestCase
 
         $noTwig = new VaultPages('legacy/plain.html.twig');
         self::assertSame('legacy/plain.html.twig', $noTwig->layout());
-        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true], $noTwig->context([]));
+        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true, 'nowo_vault_scope_context_template' => null, 'nowo_vault_scope_page_header' => true, 'nowo_vault_scope_list_toolbar' => false, 'nowo_vault_empty_note_template' => null], $noTwig->context([]));
 
         self::assertNull((new VaultPages(''))->layout());
         self::assertNull((new VaultPages())->layout());

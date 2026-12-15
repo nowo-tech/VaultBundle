@@ -26,6 +26,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Entity\VaultTag;
 use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Enum\VaultPermission;
+use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -50,6 +51,8 @@ final readonly class VaultPageFactory
     public function __construct(
         private UrlGeneratorInterface $urlGenerator,
         private VaultPages $pages = new VaultPages(),
+        /** 2.7: scope URLs on the host mounts (`scopes.routes`); null = the `/scopes/{scope}` routes. */
+        private ?VaultScopeUrlGenerator $scopeUrls = null,
     ) {
     }
 
@@ -62,7 +65,44 @@ final readonly class VaultPageFactory
      */
     public function context(array $vars): array
     {
+        // 2.7 CARD-PRIMARY (interim): the list card's copy of the marked header action.
+        $vars['nowo_vault_card_primary'] ??= ($vars['page'] ?? null) instanceof ListPage ? $this->cardPrimaryAction($vars['page']) : null;
+
         return $this->pages->context($vars);
+    }
+
+    /**
+     * Interim CARD-PRIMARY (2.7, Beacon D-20261215-10): the header action marked {@see VaultPages::CARD_PRIMARY_ATTRIBUTE}
+     * again, for the top right of the list card — same label, icon, target and dialog, primary, data-testid
+     * `<testid>-card`. Null without a marked action (e.g. the member may not create). Replaced by UiKit's
+     * `View\Action::$cardPrimary` once the kit ships it.
+     */
+    public function cardPrimaryAction(ListPage $page): ?Action
+    {
+        foreach ($page->header->actions as $action) {
+            if (($action->attributes[VaultPages::CARD_PRIMARY_ATTRIBUTE] ?? false) !== true) {
+                continue;
+            }
+            $attributes = $action->attributes;
+            unset($attributes[VaultPages::CARD_PRIMARY_ATTRIBUTE]);
+            $attributes['data-testid'] = ($attributes['data-testid'] ?? 'vault-card-primary') . '-card';
+
+            return new Action(
+                $action->kind,
+                $action->label,
+                $action->href,
+                $action->route,
+                $action->params,
+                $action->method,
+                icon: $action->icon,
+                variant: 'primary',
+                attributes: $attributes,
+                dialogId: $action->dialogId,
+                title: $action->title,
+            );
+        }
+
+        return null;
     }
 
     /**
@@ -152,14 +192,13 @@ final readonly class VaultPageFactory
     {
         $actions = [];
         foreach (VaultItemType::cases() as $type) {
-            $params = ['type' => $type->value, 'folder' => $activeFolder];
-            if ($scope !== null) {
-                $params = ['scope' => $scope] + $params;
-            }
+            $params    = ['type' => $type->value, 'folder' => $activeFolder];
             $actions[] = new Action(
                 'create',
                 VaultPages::label('vault.type.' . $type->value),
-                $this->url($routes[$scope === null ? 'item_new' : 'scope_item_new']['name'], array_filter($params, static fn (?string $v): bool => $v !== null && $v !== '')),
+                $scope === null
+                    ? $this->url($routes['item_new']['name'], array_filter($params, static fn (?string $v): bool => $v !== null && $v !== ''))
+                    : $this->scopeUrl($routes, 'scope_item_new', $scope, $params),
                 icon: 'create',
                 variant: 'secondary',
                 attributes: ['data-testid' => ($scope === null ? 'vault-new-' : 'vault-scope-new-') . $type->value],
@@ -172,16 +211,32 @@ final readonly class VaultPageFactory
     /**
      * 2.2 (`web_ui.header_actions: page_actions`): the single "New item" entry that opens the item type chooser dialog
      * ({@see VaultPages::NEW_ITEM_DIALOG}); `primary` for the empty state, `secondary` for the page-actions menu.
+     * 2.7: `$cardPrimary` marks the header entry for the list card too ({@see self::cardPrimaryAction()}).
      */
-    public function newItemAction(string $variant = 'secondary'): Action
+    public function newItemAction(string $variant = 'secondary', bool $cardPrimary = false): Action
     {
         return new Action(
             'create',
             VaultPages::label('vault.action.new_item'),
             icon: 'create',
             variant: $variant,
-            attributes: ['data-testid' => 'vault-new-item'],
+            attributes: ['data-testid' => 'vault-new-item'] + ($cardPrimary ? [VaultPages::CARD_PRIMARY_ATTRIBUTE => true] : []),
             dialogId: VaultPages::NEW_ITEM_DIALOG,
+        );
+    }
+
+    /**
+     * 2.7 (`web_ui.scope_list_toolbar`): *Add folder* as a header action of the scope list, opening the folder dialog
+     * ({@see VaultPages::FOLDER_DIALOG}).
+     */
+    public function addFolderAction(): Action
+    {
+        return new Action(
+            'create',
+            VaultPages::label('vault.folder.add'),
+            variant: 'secondary',
+            attributes: ['data-testid' => 'vault-add-folder'],
+            dialogId: VaultPages::FOLDER_DIALOG,
         );
     }
 
@@ -207,7 +262,7 @@ final readonly class VaultPageFactory
      */
     private function createActions(array $typeActions): array
     {
-        return $this->pages->headerActionsInPageMenu() ? [$this->newItemAction()] : $typeActions;
+        return $this->pages->headerActionsInPageMenu() ? [$this->newItemAction(cardPrimary: true)] : $typeActions;
     }
 
     /**
@@ -415,14 +470,28 @@ final readonly class VaultPageFactory
         ?Pagination $pagination,
         bool $canCreate,
         ?string $activeFolder,
+        bool $canHealth = false,
     ): ListPage {
-        $create = $canCreate ? $this->createActions($this->itemTypeActions($routes, $scope, $activeFolder)) : [];
+        $actions = $canCreate ? $this->createActions($this->itemTypeActions($routes, $scope, $activeFolder)) : [];
+        $toolbar = $this->pages->scopeListToolbar();
+        if ($canCreate && $toolbar) {
+            $actions[] = $this->addFolderAction();
+        }
+        // 2.7 `web_ui.share_secret_route`: a host page, offered to members who may create.
+        $shareSecretRoute = $this->pages->shareSecretRoute();
+        if ($canCreate && $shareSecretRoute !== null) {
+            $actions[] = new Action('custom', VaultPages::label('vault.scope.share_secret_link'), $this->url($shareSecretRoute), variant: 'secondary', attributes: ['data-testid' => 'vault-share-secret']);
+        }
+        // 2.7: Password health for members with `health` (the caller checks that the health route exists).
+        if ($canHealth) {
+            $actions[] = new Action('custom', VaultPages::label('vault.scope.health_link'), $this->scopeUrl($routes, 'health', $scope), variant: 'secondary', attributes: ['data-testid' => 'vault-health-link']);
+        }
 
         return new ListPage(
             header: new PageHeader(
                 VaultPages::label('vault.scope.items.title'),
                 VaultPages::label('vault.scope.items.description', ['%scope%' => $scope]),
-                $create,
+                $actions,
                 back: new BackLink($this->url($routes['index']['name']), VaultPages::label('vault.title'), 'vault-back'),
                 actionsLayout: $this->pages->headerActionsInPageMenu() ? 'split' : 'toolbar',
             ),
@@ -434,16 +503,18 @@ final readonly class VaultPageFactory
             ],
             rows: $items,
             filters: $searchForm,
-            rowActions: fn (VaultItem $item): array => $this->scopeItemActions($routes, $item, $permissions[$item->getId()] ?? null, $trashForms),
+            rowActions: fn (VaultItem $item): array => $this->scopeItemActions($routes, $scope, $item, $permissions[$item->getId()] ?? null, $trashForms),
             pagination: $pagination,
-            empty: new EmptyState(null, VaultPages::label('vault.empty.items'), $canCreate && $this->pages->headerActionsInPageMenu() ? $this->newItemAction('primary') : null),
-            filtersClearHref: $this->url($routes['scope_items']['name'], ['scope' => $scope]),
+            empty: new EmptyState(null, VaultPages::label('vault.empty.items'), $canCreate && $this->pages->headerActionsInPageMenu() ? $this->newItemAction('primary') : null, 'lock'),
+            filtersClearHref: $this->scopeUrl($routes, 'scope_items', $scope),
             bundle: VaultPages::BUNDLE,
             layout: $this->pages->layout(),
             attributes: ['data-testid' => 'vault-scope-items'],
             actionsLabel: VaultPages::label('vault.list.actions'),
             filtersSubmit: new Action('filter', VaultPages::label('vault.action.search'), icon: 'filter'),
             filtersClear: new Action('cancel', VaultPages::label('vault.search.clear')),
+            // 2.7: inside the toolbar card the search does not fold on its own.
+            filtersFold: $toolbar ? false : null,
         );
     }
 
@@ -459,7 +530,7 @@ final readonly class VaultPageFactory
             header: new PageHeader(
                 VaultPages::label('vault.catalogue.title'),
                 VaultPages::label('vault.catalogue.description', ['%scope%' => $scope]),
-                back: new BackLink($this->url($routes['scope_items']['name'], ['scope' => $scope]), VaultPages::label('vault.scope.items.title'), 'vault-back'),
+                back: new BackLink($this->scopeUrl($routes, 'scope_items', $scope), VaultPages::label('vault.scope.items.title'), 'vault-back'),
             ),
             columns: [
                 new Column('title', VaultPages::label('vault.list.title'), required: true),
@@ -472,7 +543,7 @@ final readonly class VaultPageFactory
             filters: $searchForm,
             pagination: $pagination,
             empty: new EmptyState(null, VaultPages::label('vault.catalogue.empty')),
-            filtersClearHref: $this->url($routes['catalogue']['name'], ['scope' => $scope]),
+            filtersClearHref: $this->scopeUrl($routes, 'catalogue', $scope),
             bundle: VaultPages::BUNDLE,
             layout: $this->pages->layout(),
             attributes: ['data-testid' => 'vault-catalogue'],
@@ -493,14 +564,14 @@ final readonly class VaultPageFactory
             header: new PageHeader(
                 VaultPages::label('vault.health.title'),
                 VaultPages::label('vault.health.description', ['%scope%' => $scope]),
-                back: new BackLink($this->url($routes['scope_items']['name'], ['scope' => $scope]), VaultPages::label('vault.scope.items.title'), 'vault-back'),
+                back: new BackLink($this->scopeUrl($routes, 'scope_items', $scope), VaultPages::label('vault.scope.items.title'), 'vault-back'),
             ),
             columns: [
                 new Column('title', VaultPages::label('vault.list.title'), required: true),
                 new Column('status', VaultPages::label('vault.health.status')),
             ],
             rows: $report->items,
-            rowActions: fn (VaultHealthItemResult $result): array => [Action::view($this->url($routes['item_view']['name'], ['id' => $result->itemId]), VaultPages::label('vault.action.view'))],
+            rowActions: fn (VaultHealthItemResult $result): array => [Action::view($this->scopeItemUrl($routes, 'item_view', $scope, $result->itemId), VaultPages::label('vault.action.view'))],
             empty: new EmptyState(null, VaultPages::label('vault.health.empty')),
             bundle: VaultPages::BUNDLE,
             layout: $this->pages->layout(),
@@ -709,12 +780,12 @@ final readonly class VaultPageFactory
      *
      * @return list<Action>
      */
-    private function scopeItemActions(array $routes, VaultItem $item, ?VaultPermission $permission, array $trashForms): array
+    private function scopeItemActions(array $routes, string $scope, VaultItem $item, ?VaultPermission $permission, array $trashForms): array
     {
         $id      = $item->getId();
-        $actions = [Action::view($this->url($routes['item_view']['name'], ['id' => $id]), VaultPages::label('vault.action.view'))];
+        $actions = [Action::view($this->scopeItemUrl($routes, 'item_view', $scope, $id), VaultPages::label('vault.action.view'))];
         if ($permission?->allowsWrite() === true) {
-            $actions[] = Action::edit($this->url($routes['item_edit']['name'], ['id' => $id]), VaultPages::label('vault.action.edit'));
+            $actions[] = Action::edit($this->scopeItemUrl($routes, 'item_edit', $scope, $id), VaultPages::label('vault.action.edit'));
         }
         if ($permission?->allowsAdmin() === true) {
             if ($this->pages->sharingEnabled()) {
@@ -743,6 +814,31 @@ final readonly class VaultPageFactory
     private function dashboardBack(?string $dashboardRoute): ?BackLink
     {
         return $dashboardRoute !== null ? new BackLink($this->url($dashboardRoute), VaultPages::label('vault.action.back'), 'vault-back') : null;
+    }
+
+    /**
+     * URL of a scope page: on its host mount ({@see VaultScopeUrlGenerator}), else the `/scopes/{scope}` route.
+     *
+     * @param array<string, array{path: string, name: string}> $routes
+     * @param array<string, string|null> $params
+     */
+    private function scopeUrl(array $routes, string $key, string $scope, array $params = []): string
+    {
+        return $this->scopeUrls instanceof VaultScopeUrlGenerator
+            ? $this->scopeUrls->generate($routes, $key, $scope, $params)
+            : $this->url($routes[$key]['name'], ['scope' => $scope] + array_filter($params, static fn (?string $v): bool => $v !== null && $v !== ''));
+    }
+
+    /**
+     * URL of a scope item's page (`item_view`, `item_edit`): on the host mount of its scope when one serves it.
+     *
+     * @param array<string, array{path: string, name: string}> $routes
+     */
+    private function scopeItemUrl(array $routes, string $key, string $scope, string $id): string
+    {
+        return $this->scopeUrls instanceof VaultScopeUrlGenerator
+            ? $this->scopeUrls->generate($routes, $key, $scope, ['id' => $id])
+            : $this->url($routes[$key]['name'], ['id' => $id]);
     }
 
     /**

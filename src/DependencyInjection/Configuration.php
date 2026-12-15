@@ -16,10 +16,13 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Throwable;
 
+use function array_column;
 use function array_diff;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
+use function array_unique;
+use function count;
 use function implode;
 use function in_array;
 use function is_string;
@@ -131,6 +134,26 @@ final class Configuration implements ConfigurationInterface
                         ->end()
                         ->scalarNode('host_note_template')
                             ->info('1.18.0: Twig template included under the page header of the vault home and the items list (e.g. a link to another tool), inside the vault_host_note block. Null (default) = nothing.')
+                            ->defaultNull()
+                        ->end()
+                        ->scalarNode('scope_context_template')
+                            ->info('2.7: Twig template rendered above the scope pages (scope list, new scope item, catalogue, health) with `scope` and `page`, inside the vault_scope_context block (e.g. the owner project\'s header and tabs). Null (default) = nothing.')
+                            ->defaultNull()
+                        ->end()
+                        ->booleanNode('scope_page_header')
+                            ->info('2.7: false hides the UiKit page header of the scope pages when the host draws its own (scope_context_template); the header actions stay in page.header.actions for the host\'s page-actions menu and their dialogs stay on the page. True (default) keeps the header.')
+                            ->defaultTrue()
+                        ->end()
+                        ->booleanNode('scope_list_toolbar')
+                            ->info('2.7: one toolbar card on the scope list: folder chips (only when there are folders), the search and the tag chips, instead of the Folders / Tags cards and a separate filter card; "Add folder" becomes a header action opening a dialog with the folder form, and no toolbar is drawn while the list is empty and unfiltered. False (default) keeps the 2.6 cards.')
+                            ->defaultFalse()
+                        ->end()
+                        ->scalarNode('share_secret_route')
+                            ->info('2.7: name of a host route (no parameters) for a "Share secret" header action of the scope list (e.g. the host\'s one-time secret page). Shown to members who may create items. Null (default) = no action.')
+                            ->defaultNull()
+                        ->end()
+                        ->scalarNode('empty_note_template')
+                            ->info('2.7: Twig template rendered right under the empty state of the scope list (with `scope` and `page`), e.g. a host hint. Null (default) = nothing.')
                             ->defaultNull()
                         ->end()
                         ->arrayNode('templates')
@@ -380,6 +403,40 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('access_resolver')
                             ->info('Service id implementing VaultScopeAccessProviderInterface (who belongs to a scope, with which baseline permission). Required when enabled.')
                             ->defaultNull()
+                        ->end()
+                        ->arrayNode('routes')
+                            ->info('2.7: host mounts of the scope pages, e.g. {prefix: "/projects/{id}/vault", name_prefix: project_vault, resolver: App\\Vault\\ProjectScopeRoutes}. Each mount registers <name_prefix>_items, _item_new, _folder_create, _catalogue and _health under <prefix> (the import prefix applies, web_ui.path_prefix does not); the resolver (VaultScopeRouteResolverInterface) maps the route parameters to a scope key and back, and the bundle generates every scope URL (links, forms, pagers, redirects) through it. The /scopes/{scope} routes stay as the fallback.')
+                            ->arrayPrototype()
+                                ->children()
+                                    ->scalarNode('prefix')->isRequired()->cannotBeEmpty()
+                                        ->validate()
+                                            ->ifTrue(static fn (string $v): bool => preg_match('#^(/[^/{}]+|/\{[A-Za-z][A-Za-z0-9_]*\})+$#', $v) !== 1 || preg_match('#\{(scope|type|itemId)\}#', $v) === 1)
+                                            ->thenInvalid('scopes.routes.*.prefix must be an absolute path without a trailing slash whose placeholders are whole segments ({name}, starting with a letter: {_controller} and the like are routing attributes), and must not use {scope}, {type} or {itemId}; got %s.')
+                                        ->end()
+                                    ->end()
+                                    ->scalarNode('name_prefix')->isRequired()->cannotBeEmpty()
+                                        ->validate()
+                                            ->ifTrue(static fn (string $v): bool => preg_match('/^[A-Za-z][A-Za-z0-9_.]*$/', $v) !== 1)
+                                            ->thenInvalid('scopes.routes.*.name_prefix must match [A-Za-z][A-Za-z0-9_.]*; got %s.')
+                                        ->end()
+                                    ->end()
+                                    ->scalarNode('resolver')->info('Service id implementing VaultScopeRouteResolverInterface.')->isRequired()->cannotBeEmpty()->end()
+                                    ->arrayNode('requirements')
+                                        ->info('Requirements of the prefix placeholders, e.g. {id: "\\d+"}.')
+                                        ->useAttributeAsKey('name')
+                                        ->normalizeKeys(false)
+                                        ->scalarPrototype()->cannotBeEmpty()->end()
+                                    ->end()
+                                ->end()
+                            ->end()
+                            ->validate()
+                                ->ifTrue(static fn (array $v): bool => count(array_unique(array_column($v, 'name_prefix'))) !== count($v))
+                                ->thenInvalid('scopes.routes: every mount needs its own name_prefix.')
+                            ->end()
+                        ->end()
+                        ->booleanNode('fallback_redirect')
+                            ->info('2.7: with scopes.routes, a GET of a /scopes/{scope} page whose scope a mount serves answers 301 to the mounted URL (query string kept), after the membership check. False (default) serves both.')
+                            ->defaultFalse()
                         ->end()
                     ->end()
                 ->end()

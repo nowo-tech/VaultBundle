@@ -38,7 +38,7 @@ final class Vault116ConfigurationTest extends TestCase
     {
         $config = $this->process([]);
 
-        self::assertSame(['enabled' => false, 'access_resolver' => null], $config['scopes']);
+        self::assertSame(['enabled' => false, 'access_resolver' => null, 'routes' => [], 'fallback_redirect' => false], $config['scopes']);
         self::assertSame(['min_ttl' => 'PT5M', 'max_ttl' => 'P30D', 'max_permission' => 'read', 'ui' => false], $config['grants']['temporary']);
         self::assertSame('/tools/vault/scopes/{scope}', $config['routes']['scope_items']['path']);
         self::assertSame('nowo_vault_scope_item_new', $config['routes']['scope_item_new']['name']);

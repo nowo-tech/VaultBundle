@@ -70,6 +70,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+Beacon asks VA-SCOPE-LAYOUT and CARD-PRIMARY (item 3); every option is off by default, so a 2.6 host sees no change
+unless it opts in.
+
+- **Scope route mounting** (`scopes.routes`): mount the scope pages under a host prefix, e.g.
+  `{prefix: '/projects/{id}/vault', name_prefix: project_vault, resolver: App\Vault\ProjectScopeRoutes}`. Each mount
+  registers `<name_prefix>_items`, `_item_new`, `_folder_create`, `_catalogue` and `_health` (enabled features only).
+  The resolver (`Nowo\VaultBundle\Routing\VaultScopeRouteResolverInterface`) maps the route parameters to a scope key
+  (`null` = 404) and back. The bundle generates every scope URL (links, chips, form actions, pagers, redirects, back
+  links) on the mount through `VaultScopeUrlGenerator` and the Twig function `nowo_vault_scope_path()`. The
+  `/scopes/{scope}` routes stay as the fallback; with `scopes.fallback_redirect: true` a GET there answers 301 to the
+  mount, but only after the membership check.
+- **Owner context slot**: `web_ui.scope_context_template` is rendered above the scope list, the new scope item form,
+  the catalogue and the health page (block `vault_scope_context`, variables `scope` and `page`).
+  `web_ui.scope_page_header: false` hides the kit page header. The header actions stay in `page.header.actions` for
+  the host's page-actions menu, and their dialogs stay on the page.
+- **Scope list toolbar** (`web_ui.scope_list_toolbar: true`): one toolbar card holds the folder chips (only when
+  folders exist), the search (which no longer folds on its own) and the tag chips. It replaces the Folders and Tags
+  cards and the separate filter card. *Add folder* becomes a header action (`View\Action` with `dialogId`
+  `vault-folder-dialog`) that opens a dialog with the folder form. No toolbar is drawn while the list is empty and
+  unfiltered.
+- **Empty state**: the scope list's `EmptyState` has the `lock` icon (the illustrated UiKit layout).
+  `web_ui.empty_note_template` is rendered right under it (`scope`, `page`).
+- **Password health** is a header action of the scope list (`vault-health-link`) for members with `health`, when
+  `health.enabled` is on.
+- **CARD-PRIMARY (interim)**: with `web_ui.header_actions: page_actions`, *New item* is drawn again at the top right
+  of the list card (`data-testid="vault-new-item-card"`, primary, same type-chooser dialog) on the personal items
+  list and the scope list. The empty state keeps its own action. The header entry carries the
+  `data-vault-card-primary` mark, which stands in for UiKit's coming `View\Action::$cardPrimary`.
+- **Item pages on the mount** (spec item 3): `<name_prefix>_item_view` (`<prefix>/items/{itemId}`) and
+  `<name_prefix>_item_edit` are mounted next to the scope pages; the scope list, catalogue and health links, the edit
+  redirect and the back link of a scope item stay on the mount. An item that is not in the resolved scope answers 404
+  (no cross-scope access, no scope from the query string). A scope item's page now carries its scope, so the owner
+  context slot is drawn on it too and its back link goes to the scope list.
+- **`web_ui.share_secret_route`**: a *Share secret* header action of the scope list that links to a host route, for
+  members who may create items.
+- **Security (ZKK-L1)**: a refused or invalid mount mapping answered a fixed 404 before the user gate. It now answers like
+  a non-member: `AccessDeniedException` (firewall entry point) without a user or vault access, else `security.deny_status`.
+  An unknown id can no longer be told from a project the user does not belong to. Keep resolvers as pure mappings and cover
+  the prefix with `access_control` (see CONFIGURATION).
+- Configuration now refuses mount placeholders that start with `_` (`{_controller}`, `{_format}`…), `{itemId}`, and a
+  `name_prefix` whose route names collide with the bundle's own routes.
+- The fallback 301 of the catalogue, health and new item pages follows the page's own permission check.
+- Demo: a project vault at `/projects/1/vault` with every option on, and a Playwright spec (`scope-vault.spec.ts`).
+
 ## [2.6.1] - 2026-12-13
 
 ### Changed

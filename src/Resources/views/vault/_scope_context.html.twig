@@ -1,0 +1,9 @@
+{#
+  Owner context slot of the scope pages (2.7, web_ui.scope_context_template), included by the vault_scope_context block
+  at the top of the nowo_ui_page_header block of the scope list, the new scope item form, the catalogue and the health
+  page (the kit header follows unless web_ui.scope_page_header is false).
+  The host template gets `scope` and `page` (page.header.actions keeps the header actions for its page-actions menu).
+#}
+{% if nowo_vault_scope_context_template|default(null) and scope|default(null) %}
+    <div class="vault-scope-context" data-testid="vault-scope-context">{{ include(nowo_vault_scope_context_template, {scope: scope, page: page}) }}</div>
+{% endif %}
