@@ -1,0 +1,3 @@
+{# 2.7 test owner context (web_ui.scope_context_template on the ScopeMountsKernel): the host's header and its page-actions menu. #}
+<header data-testid="host-project-header">Project {{ scope }}</header>
+<nav data-testid="host-page-actions">{% for action in page.header.actions %}<span data-testid="host-action">{{ action.attributes['data-testid']|default('') }}</span>{% endfor %}</nav>

@@ -38,6 +38,7 @@ use Nowo\VaultBundle\Port\VaultAccessCheckerGate;
 use Nowo\VaultBundle\Repository\VaultItemFolderCounterInterface;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Routing\VaultRouteLoader;
+use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\Security\VaultPasswordPolicyResolverInterface;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
 use Nowo\VaultBundle\Security\VaultSecretAccessRateLimiter;
@@ -143,6 +144,8 @@ final class VaultManageController extends AbstractController
         private readonly ?VaultWriteUnit $writeUnit = null,
         /** 3.x: UiKit's remote dialog responder (the container's; the defaults without one). */
         private readonly ?RemoteDialogResponder $remoteDialog = null,
+        /** 2.7: scope URLs on the host mounts (`scopes.routes`). */
+        private readonly ?VaultScopeUrlGenerator $scopeUrls = null,
     ) {
     }
 
@@ -518,7 +521,8 @@ final class VaultManageController extends AbstractController
             $this->addFlash('success', $this->translator->trans('vault.flash.item_updated', [], 'NowoVaultBundle'));
 
             if ($scope !== null && isset($this->routes()['scope_items'])) {
-                return $this->redirectToRoute($this->routes()['scope_items']['name'], ['scope' => $scope]);
+                // 2.7: back to the scope list on its host mount when one serves the scope.
+                return $this->redirect($this->scopeUrlGenerator($this->scopeUrls)->generate($this->routes(), 'scope_items', $scope));
             }
 
             return $this->redirectToItems($canOrganise ? $data->folder : null);

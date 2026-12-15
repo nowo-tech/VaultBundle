@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.7.0](#to-270)
 - [To 2.6.0](#to-260)
 - [To 2.5.1](#to-251)
 - [To 2.5.0](#to-250)
@@ -104,6 +105,57 @@
 - [To 1.4.0](#to-140)
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
+
+## To 2.7.0
+
+From **2.6.x**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
+
+This is a minor release with no BC break. Every new option is off by default. The changes a 2.6 host sees without
+configuration:
+
+- The scope list's empty state is the illustrated UiKit layout (`lock` icon).
+- Members with `VaultScopeAccess::$health` get a *Password health* header action on the scope list when
+  `health.enabled` is on (`vault.scope.health_link`, `data-testid="vault-health-link"`).
+- With `web_ui.header_actions: page_actions`, a non-empty items list or scope list draws *New item* again at the top
+  right of the list (`vault-new-item-card`).
+
+**Template overrides.** The bundle's scope templates (`scope_items`, `catalogue`, `health`, and `item_form` on the new
+scope item page) now generate scope URLs with `nowo_vault_scope_path(routes, key, scope, params)` instead of
+`path(routes.<key>.name, {scope: …})`. An override that keeps `path()` still works on the `/scopes/{scope}` routes.
+Switch to the function when you use `scopes.routes`, so your links stay on the mount. These templates now fill
+`nowo_ui_page_header` (block `vault_scope_context`, then the kit header), and the scope list also fills
+`nowo_ui_list_after`. An override of those blocks that calls `parent()` keeps the new behaviour.
+
+**Adopting the Beacon scope layout:**
+
+```yaml
+nowo_vault:
+    scopes:
+        enabled: true
+        access_resolver: App\Vault\ProjectScopeAccess
+        routes:
+            - { prefix: '/projects/{id}/vault', name_prefix: project_vault, resolver: App\Vault\ProjectScopeRoutes, requirements: { id: '\d+' } }
+        fallback_redirect: true          # 301 the old /scopes/{scope} GET URLs (members only)
+    web_ui:
+        header_actions: page_actions
+        scope_context_template: vault/_project_context.html.twig   # the project header and tabs
+        scope_page_header: false
+        scope_list_toolbar: true
+        empty_note_template: vault/_empty_note.html.twig
+```
+
+The mount resolver only maps parameters. Membership is still checked by `scopes.access_resolver` on every request,
+so an unknown id can return `null` (404) without a permission lookup. Then delete the stopgaps: the route twins, the
+URL generator hook, the redirect listener (`fallback_redirect` replaces it) and the `nowo_ui_page_header` /
+`nowo_ui_list_filters` / `nowo_ui_content` / `nowo_ui_modals` overrides of the scope list.
+
+**CARD-PRIMARY.** The list card's copy of *New item* is an interim bundle partial (`ui/_card_primary_action.html.twig`,
+`VaultPageFactory::cardPrimaryAction()`). When UiKit ships `View\Action::$cardPrimary`, a later minor will mark the
+action with it and remove the partial. The test id `vault-new-item-card` stays the same.
 
 ## To 2.6.0
 

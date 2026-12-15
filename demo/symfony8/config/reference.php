@@ -1216,6 +1216,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         destructive_actions_in_menu?: bool|Param, // 1.18.0: draw "Move to trash" of the item rows as the last (danger) item of a kebab menu, with the same confirmation, instead of an inline danger button. False (default) keeps the inline button. // Default: false
  *         header_actions?: "buttons"|"page_actions"|Param, // 2.2: where the create actions of the items lists go. "buttons" (default): one "+ type" button per item type in the page header. "page_actions": one "New item" entry (UiKit View\Action in the page-actions menu, UiKit split header) that opens a dialog with the item type chooser; the host compact header reads the same PageHeader actions. Needs UiKit 2.21+. // Default: "buttons"
  *         host_note_template?: scalar|Param|null, // 1.18.0: Twig template included under the page header of the vault home and the items list (e.g. a link to another tool), inside the vault_host_note block. Null (default) = nothing. // Default: null
+ *         scope_context_template?: scalar|Param|null, // 2.7: Twig template rendered above the scope pages (scope list, new scope item, catalogue, health) with `scope` and `page`, inside the vault_scope_context block (e.g. the owner project's header and tabs). Null (default) = nothing. // Default: null
+ *         scope_page_header?: bool|Param, // 2.7: false hides the UiKit page header of the scope pages when the host draws its own (scope_context_template); the header actions stay in page.header.actions for the host's page-actions menu and their dialogs stay on the page. True (default) keeps the header. // Default: true
+ *         scope_list_toolbar?: bool|Param, // 2.7: one toolbar card on the scope list: folder chips (only when there are folders), the search and the tag chips, instead of the Folders / Tags cards and a separate filter card; "Add folder" becomes a header action opening a dialog with the folder form, and no toolbar is drawn while the list is empty and unfiltered. False (default) keeps the 2.6 cards. // Default: false
+ *         empty_note_template?: scalar|Param|null, // 2.7: Twig template rendered right under the empty state of the scope list (with `scope` and `page`), e.g. a host hint. Null (default) = nothing. // Default: null
  *         templates?: array<string, scalar|Param|null>,
  *     },
  *     config_storage?: array{ // Optional database-backed runtime configuration with Symfony cache.
@@ -1277,6 +1281,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     scopes?: array{ // Scope-owned vaults (1.16.0): items, folders and tags owned by a host scope (project, organization) instead of a user.
  *         enabled?: bool|Param, // Register the scope routes and allow scope rows. Requires access_resolver. // Default: false
  *         access_resolver?: scalar|Param|null, // Service id implementing VaultScopeAccessProviderInterface (who belongs to a scope, with which baseline permission). Required when enabled. // Default: null
+ *         routes?: list<array{ // Default: []
+ *             prefix?: scalar|Param|null,
+ *             name_prefix?: scalar|Param|null,
+ *             resolver?: scalar|Param|null, // Service id implementing VaultScopeRouteResolverInterface.
+ *             requirements?: array<string, scalar|Param|null>,
+ *         }>,
+ *         fallback_redirect?: bool|Param, // 2.7: with scopes.routes, a GET of a /scopes/{scope} page whose scope a mount serves answers 301 to the mounted URL (query string kept), after the membership check. False (default) serves both. // Default: false
  *     },
  *     grants?: array{ // Sharing grants (1.16.0).
  *         temporary?: array{ // Temporary grants (VaultGrantService::grantAs() with an expiresAt). Access ends at expiresAt on every read; nowo:vault:grants:purge-expired deletes the rows and emits GRANT_EXPIRED.

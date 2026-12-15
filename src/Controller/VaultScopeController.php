@@ -25,6 +25,7 @@ use Nowo\VaultBundle\Form\VaultItemSearchType;
 use Nowo\VaultBundle\Port\VaultAccessCheckerGate;
 use Nowo\VaultBundle\Port\VaultHealthReporterGate;
 use Nowo\VaultBundle\Routing\VaultRouteLoader;
+use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\Security\VaultPasswordPolicyResolverInterface;
 use Nowo\VaultBundle\Security\VaultScopeAccess;
 use Nowo\VaultBundle\Service\VaultAccessGuard;
@@ -92,6 +93,12 @@ final class VaultScopeController extends AbstractController
         private readonly ?VaultPasswordPolicyResolverInterface $passwordPolicyResolver = null,
         /** 1.20: one transaction per item save (REQ-RUNTIME-003). */
         private readonly ?VaultWriteUnit $writeUnit = null,
+        /** 2.7: scope URLs on the host mounts (`scopes.routes`); null = the `/scopes/{scope}` routes. */
+        private readonly ?VaultScopeUrlGenerator $scopeUrls = null,
+        /** 2.7 `scopes.fallback_redirect`: GET of a fallback scope page whose scope a mount serves answers 301. */
+        private readonly bool $fallbackRedirect = false,
+        /** 2.7: the health route is registered (`health.enabled`): the list offers *Password health* to members with `health`. */
+        private readonly bool $healthRoute = false,
     ) {
     }
 
@@ -101,7 +108,10 @@ final class VaultScopeController extends AbstractController
     #[Route(path: '/tools/vault/scopes/{scope}', name: 'nowo_vault_scope_items', requirements: ['scope' => VaultOwner::SCOPE_REQUIREMENT], options: [VaultRouteLoader::ROUTE_KEY_OPTION => 'scope_items'], methods: ['GET'])]
     public function items(Request $request, string $scope): Response
     {
-        $user        = $this->member($scope);
+        $user = $this->member($scope);
+        if (($redirect = $this->mountRedirect($request, 'scope_items', $scope)) instanceof RedirectResponse) {
+            return $redirect;
+        }
         $folderId    = $request->query->getString('folder') ?: null;
         $tagId       = $request->query->getString('tag') ?: null;
         $searchQuery = trim($request->query->getString('q'));
@@ -124,9 +134,10 @@ final class VaultScopeController extends AbstractController
             [$folders, $tags] = $this->visibleFoldersAndTags($user, $scope, $folders, $tags, $result['visible']);
         }
         $search = $this->createForm(VaultItemSearchType::class, ['q' => $searchQuery], [
-            'action'  => $this->generateUrl($routes['scope_items']['name'], ['scope' => $scope]),
+            'action'  => $this->scopeUrl('scope_items', $scope),
             'filters' => ['folder' => $folderId, 'tag' => $tagId],
         ])->createView();
+        [$listRoute, $listParams] = $this->scopeRoute('scope_items', $scope);
 
         return $this->render($this->templates()['scope_items'], $pages->context([
             'page' => $pages->scopeItems(
@@ -136,9 +147,10 @@ final class VaultScopeController extends AbstractController
                 $result['permissions'],
                 $this->trashForms($result['items'], $result['permissions']),
                 $search,
-                $pages->pagination($routes['scope_items']['name'], $page, $this->perPage, $result['total'], ['scope' => $scope, 'folder' => $folderId, 'tag' => $tagId, 'q' => $searchQuery]),
+                $pages->pagination($listRoute, $page, $this->perPage, $result['total'], $listParams + ['folder' => $folderId, 'tag' => $tagId, 'q' => $searchQuery]),
                 $access->create,
                 $folderId,
+                $this->healthRoute && $access->health,
             ),
             'newItemChoices' => $access->create ? $pages->newItemChoices($pages->itemTypeActions($routes, $scope, $folderId)) : [],
             'scope'          => $scope,
@@ -151,8 +163,10 @@ final class VaultScopeController extends AbstractController
             'activeTag'      => $tagId,
             'searchQuery'    => $searchQuery,
             'routes'         => $routes,
-            'folderForm'     => $access->create ? $this->createForm(VaultFolderCreateType::class, null, [
-                'action'        => $this->generateUrl($routes['scope_folder_create']['name'], ['scope' => $scope]),
+            // 2.7: no filter / toolbar region while the list is empty and unfiltered (web_ui.scope_list_toolbar).
+            'filtered'   => $folderId !== null || $tagId !== null || $searchQuery !== '' || $page > 1,
+            'folderForm' => $access->create ? $this->createForm(VaultFolderCreateType::class, null, [
+                'action'        => $this->scopeUrl('scope_folder_create', $scope),
                 'csrf_token_id' => 'vault_scope_folder_create_' . $scope,
             ])->createView() : null,
         ]));
@@ -166,7 +180,10 @@ final class VaultScopeController extends AbstractController
     #[Route(path: '/tools/vault/scopes/{scope}/catalogue', name: 'nowo_vault_catalogue', requirements: ['scope' => VaultOwner::SCOPE_REQUIREMENT], options: [VaultRouteLoader::ROUTE_KEY_OPTION => 'catalogue'], methods: ['GET'])]
     public function catalogue(Request $request, string $scope): Response
     {
-        $user  = $this->member($scope);
+        $user = $this->member($scope);
+        if (($redirect = $this->mountRedirect($request, 'catalogue', $scope)) instanceof RedirectResponse) {
+            return $redirect;
+        }
         $type  = VaultItemType::tryFrom($request->query->getString('type'));
         $tagId = $request->query->getString('tag') ?: null;
         $q     = trim($request->query->getString('q'));
@@ -184,12 +201,13 @@ final class VaultScopeController extends AbstractController
         $routes = $this->routes();
         $pages  = $this->pages();
         $search = $this->createForm(VaultItemSearchType::class, ['q' => $q], [
-            'action'  => $this->generateUrl($routes['catalogue']['name'], ['scope' => $scope]),
+            'action'  => $this->scopeUrl('catalogue', $scope),
             'filters' => ['tag' => $tagId, 'type' => $type?->value, 'owner' => $owner],
         ])->createView();
+        [$catalogueRoute, $catalogueParams] = $this->scopeRoute('catalogue', $scope);
 
         return $this->render($this->templates()['catalogue'], $pages->context([
-            'page'        => $pages->catalogue($routes, $scope, $result, $search, $pages->pagination($routes['catalogue']['name'], $page, $result->perPage, $result->total, ['scope' => $scope, 'q' => $q, 'type' => $type?->value, 'tag' => $tagId, 'owner' => $owner])),
+            'page'        => $pages->catalogue($routes, $scope, $result, $search, $pages->pagination($catalogueRoute, $page, $result->perPage, $result->total, $catalogueParams + ['q' => $q, 'type' => $type?->value, 'tag' => $tagId, 'owner' => $owner])),
             'scope'       => $scope,
             'catalogue'   => $result,
             'tags'        => $this->tagService->listForScope($scope),
@@ -209,9 +227,12 @@ final class VaultScopeController extends AbstractController
      * `health.max_items`.
      */
     #[Route(path: '/tools/vault/scopes/{scope}/health', name: 'nowo_vault_health', requirements: ['scope' => VaultOwner::SCOPE_REQUIREMENT], options: [VaultRouteLoader::ROUTE_KEY_OPTION => 'health'], methods: ['GET'])]
-    public function health(string $scope): Response
+    public function health(Request $request, string $scope): Response
     {
         $user = $this->member($scope);
+        if (($redirect = $this->mountRedirect($request, 'health', $scope)) instanceof RedirectResponse) {
+            return $redirect;
+        }
 
         try {
             $report = ($this->healthReporter ?? throw new LogicException('The scope health page needs the health report port (VaultHealthReportProviderInterface).'))->forScope($user, $scope);
@@ -245,6 +266,9 @@ final class VaultScopeController extends AbstractController
         if (!$access instanceof VaultScopeAccess || !$access->create) {
             throw $this->denied();
         }
+        if (($redirect = $this->mountRedirect($request, 'scope_item_new', $scope, ['type' => $type])) instanceof RedirectResponse) {
+            return $redirect;
+        }
 
         $itemType = VaultItemType::tryFrom($type);
         if ($itemType === null) {
@@ -273,7 +297,7 @@ final class VaultScopeController extends AbstractController
                 });
                 $this->addFlash('success', $this->translator->trans('vault.flash.item_created', [], 'NowoVaultBundle'));
 
-                return $this->redirectToRoute($this->routes()['scope_items']['name'], ['scope' => $scope] + ($data->folder instanceof VaultFolder ? ['folder' => $data->folder->getId()] : []));
+                return $this->redirect($this->scopeUrl('scope_items', $scope, $data->folder instanceof VaultFolder ? ['folder' => $data->folder->getId()] : []));
             } catch (VaultItemCreateDeniedException) {
                 // 2.5.0: ITEM_CREATE_CHECK refused it (e.g. the plan's item limit): the form again, 422, nothing saved.
                 $form->addError(new FormError($this->translator->trans('vault.flash.item_create_denied', [], 'NowoVaultBundle')));
@@ -283,7 +307,7 @@ final class VaultScopeController extends AbstractController
         $routes = $this->routes();
         $pages  = $this->pages();
         $view   = $form->createView();
-        $back   = $this->generateUrl($routes['scope_items']['name'], ['scope' => $scope]);
+        $back   = $this->scopeUrl('scope_items', $scope);
 
         return $this->render($this->templates()['item_form'], $pages->context([
             'page'                    => $pages->itemForm($routes, $view, $itemType, null, false, null, $this->tagInputEnabled ? [VaultPages::ITEM_FORM_THEME] : [], $back),
@@ -315,7 +339,7 @@ final class VaultScopeController extends AbstractController
         if ($name === '') {
             $this->addFlash('error', $this->translator->trans('vault.flash.folder_name_required', [], 'NowoVaultBundle'));
 
-            return $this->redirectToRoute($this->routes()['scope_items']['name'], ['scope' => $scope]);
+            return $this->redirect($this->scopeUrl('scope_items', $scope));
         }
 
         try {
@@ -325,7 +349,7 @@ final class VaultScopeController extends AbstractController
         }
         $this->addFlash('success', $this->translator->trans('vault.flash.folder_created', [], 'NowoVaultBundle'));
 
-        return $this->redirectToRoute($this->routes()['scope_items']['name'], ['scope' => $scope]);
+        return $this->redirect($this->scopeUrl('scope_items', $scope));
     }
 
     /**
@@ -343,6 +367,46 @@ final class VaultScopeController extends AbstractController
         }
 
         return $user;
+    }
+
+    /**
+     * 2.7 `scopes.fallback_redirect`: a GET of a `/scopes/{scope}` page whose scope a host mount serves answers 301 to
+     * the mounted URL with the same query string. Asked after the membership check, so a non-member never learns
+     * the mount of a scope; mounted requests and other methods are left alone.
+     *
+     * @param array<string, string> $parameters other route parameters of the page (`type`)
+     */
+    private function mountRedirect(Request $request, string $key, string $scope, array $parameters = []): ?RedirectResponse
+    {
+        if (!$this->fallbackRedirect || !$request->isMethod('GET') || $request->attributes->has(VaultScopeUrlGenerator::MOUNT_ATTRIBUTE) || $this->scopeUrlGenerator($this->scopeUrls)->mountFor($scope) === null) {
+            return null;
+        }
+
+        $query = $request->getQueryString();
+
+        return new RedirectResponse($this->scopeUrl($key, $scope, $parameters) . ($query !== null ? '?' . $query : ''), Response::HTTP_MOVED_PERMANENTLY);
+    }
+
+    /**
+     * URL of a scope page (2.7: on its host mount when one serves the scope).
+     *
+     * @param array<string, string|null> $parameters
+     */
+    private function scopeUrl(string $key, string $scope, array $parameters = []): string
+    {
+        [$route, $routeParameters] = $this->scopeRoute($key, $scope);
+
+        return $this->generateUrl($route, $routeParameters + array_filter($parameters, static fn (?string $v): bool => $v !== null && $v !== ''));
+    }
+
+    /**
+     * Route name and parameters of a scope page (pagers take them apart).
+     *
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private function scopeRoute(string $key, string $scope): array
+    {
+        return $this->scopeUrlGenerator($this->scopeUrls)->route($this->routes(), $key, $scope);
     }
 
     private function catalogueService(): VaultCatalogue

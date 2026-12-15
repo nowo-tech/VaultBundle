@@ -1,0 +1,27 @@
+{#
+  Folder dialog of the scope list toolbar (2.7, web_ui.scope_list_toolbar): the UiKit `dialog` partial opened by the
+  *Add folder* header action (View\Action with dialogId vault-folder-dialog). The body is the folder form
+  (VaultFolderCreateType: name + CSRF, POST to the scope folder route; REQ-TWIG-005 child loop).
+  Variables: folderForm (FormView, null without `create`), bundle. Prints nothing without the form.
+#}
+{% trans_default_domain 'NowoVaultBundle' %}
+{% set _b = bundle|default(null) %}
+{% if folderForm|default(null) %}
+    {% set _body %}
+        {{ form_start(folderForm, {attr: {id: 'vault-folder-form', class: 'vault-folder-form', 'data-testid': 'vault-folder-form'}}) }}
+            {% for child in folderForm %}
+                {% if not child.rendered %}
+                    {{ form_row(child, 'hidden' in child.vars.block_prefixes ? {} : {attr: child.vars.attr|merge({class: nowo_ui_class('input', _b)})}) }}
+                {% endif %}
+            {% endfor %}
+            <button type="submit" class="{{ nowo_ui_class('btn_primary', _b) }}" data-testid="vault-folder-submit">{{ 'vault.action.save'|trans }}</button>
+        {{ form_end(folderForm) }}
+    {% endset %}
+    {{ include(nowo_ui_partial('dialog', _b), {
+        id: constant('Nowo\\VaultBundle\\Ui\\VaultPages::FOLDER_DIALOG'),
+        title: 'vault.folder.add'|trans,
+        body: _body,
+        bundle: _b,
+        attr: {'data-testid': 'vault-folder-dialog'},
+    }, false) }}
+{% endif %}

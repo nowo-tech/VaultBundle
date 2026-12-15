@@ -49,6 +49,7 @@ services:
             $browserExtensionRoutes: '%nowo_vault.browser_extension.routes%'
             $enabledOptionalRouteKeys: '%nowo_vault.enabled_optional_route_keys%'
             $sharingEnabled: '%nowo_vault.sharing.enabled%'
+            $scopeMounts: '%nowo_vault.scopes.routes%'
         tags:
             - { name: routing.loader }
 
@@ -96,6 +97,8 @@ services:
             $perPage: '%nowo_vault.pagination.per_page%'
             $denyStatus: '%nowo_vault.security.deny_status%'
             $cataloguePerPage: '%nowo_vault.catalogue.per_page%'
+            $fallbackRedirect: '%nowo_vault.scopes.fallback_redirect%'
+            $healthRoute: '%nowo_vault.scopes.health_route%'
 
     Nowo\VaultBundle\Controller\VaultRevealController:
         public: true
@@ -187,6 +190,10 @@ services:
             $hostNoteTemplate: '%nowo_vault.web_ui.host_note_template%'
             $destructiveActionsInMenu: '%nowo_vault.web_ui.destructive_actions_in_menu%'
             $headerActions: '%nowo_vault.web_ui.header_actions%'
+            $scopeContextTemplate: '%nowo_vault.web_ui.scope_context_template%'
+            $scopePageHeader: '%nowo_vault.web_ui.scope_page_header%'
+            $scopeListToolbar: '%nowo_vault.web_ui.scope_list_toolbar%'
+            $emptyNoteTemplate: '%nowo_vault.web_ui.empty_note_template%'
 
     # Form Kit injects FormOptionsMerger into tagged form types (FormOptionsMergerInjectorCompilerPass).
     Nowo\VaultBundle\Form\:

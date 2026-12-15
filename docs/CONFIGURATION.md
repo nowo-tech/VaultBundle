@@ -242,6 +242,10 @@ The manage pages follow the UiKit page contract (REQ-UI-003): each page extends 
 | `web_ui.host_note_template` | `null` | 1.18.0: Twig template included under the page header of the home and the items list (block `vault_host_note`; variables `page`, `routes`), e.g. a link to another tool. No `templates` override needed |
 | `web_ui.destructive_actions_in_menu` | `false` | 1.18.0: *Move to trash* of the item rows becomes the last (danger) item of a UiKit kebab menu after the inline actions; same confirm dialog |
 | `web_ui.header_actions` | `buttons` | `buttons`: one *+ type* button per item type in the header of the items lists. `page_actions`: one *New item* entry in the page-actions menu (UiKit split header) that opens a dialog with the type chooser; the empty list offers it too. UiKit 2.21+ |
+| `web_ui.scope_context_template` | `null` | 2.7.0: Twig template rendered above the scope pages (scope list, new scope item, catalogue, health; block `vault_scope_context`; variables `scope`, `page`), e.g. the owner project's header and tabs |
+| `web_ui.scope_page_header` | `true` | 2.7.0: `false` hides the UiKit page header of the scope pages (the host draws its own). The header actions stay in `page.header.actions` for the host's page-actions menu, and their dialogs stay on the page |
+| `web_ui.scope_list_toolbar` | `false` | 2.7.0: one toolbar card on the scope list: folder chips (only with folders), the search (not folded) and tag chips, instead of the Folders / Tags cards and a separate filter card. *Add folder* becomes a header action that opens a dialog (`vault-folder-dialog`). No toolbar while the list is empty and unfiltered |
+| `web_ui.empty_note_template` | `null` | 2.7.0: Twig template rendered right under the empty state of the scope list (`scope`, `page`) |
 | `web_ui.templates.<page>` | `{}` | Per-page template override: `home`, `items`, `item_form`, `trash`, `shared`, `share`, `runtime_config`, `scope_items`, `catalogue` (1.16.0). Unknown page ids are rejected |
 
 ```yaml
@@ -497,12 +501,65 @@ nowo_vault:
         access_resolver: App\Vault\ProjectScopeAccessResolver
 ```
 
+| `scopes.routes` | `[]` | 2.7.0: host mounts of the scope pages (see below). Requires `enabled` |
+| `scopes.fallback_redirect` | `false` | 2.7.0: with `routes`, a GET of a `/scopes/{scope}` page whose scope a mount serves answers **301** to the mounted URL (query string kept). The redirect happens after the membership check, so a non-member gets the deny status, not the mount |
+
 The resolver returns, for a user and a scope key, `null` (not a member: no access to anything in the scope, grants
 included) or a `VaultScopeAccess` (`baseline` permission on every scope item or `null` for explicit grants only,
 `catalogue`, `health`, `create`). It is called at most once per (user, scope) per request and never cached across
 requests, so a user who leaves a scope loses access on the next request. Scope keys match
 `^[a-z0-9][a-z0-9_-]{0,127}$`; a malformed key never reaches the resolver. See
 [examples/AccessControl.md](examples/AccessControl.md#scope-vaults).
+
+### Mounting the scope pages under a host URL (2.7.0)
+
+`scopes.routes` mounts the scope pages again under a host prefix, so a project's vault lives at
+`/projects/{id}/vault` next to the project's other tabs:
+
+```yaml
+nowo_vault:
+    scopes:
+        routes:
+            - prefix: '/projects/{id}/vault'      # absolute, whole-segment placeholders, no {scope} / {type}
+              name_prefix: project_vault          # project_vault_items, _item_new, _folder_create, _catalogue, _health
+              resolver: App\Vault\ProjectScopeRoutes
+              requirements: { id: '\d+' }
+```
+
+| Mounted route | Path | Methods |
+| --- | --- | --- |
+| `<name_prefix>_items` | `<prefix>` | GET |
+| `<name_prefix>_item_new` | `<prefix>/items/new/{type}` | GET, POST |
+| `<name_prefix>_folder_create` | `<prefix>/folders` | POST |
+| `<name_prefix>_catalogue` | `<prefix>/catalogue` (with `catalogue.enabled`) | GET |
+| `<name_prefix>_health` | `<prefix>/health` (with `health.enabled`) | GET |
+
+The import prefix of the `nowo_vault` routes applies to the mounts. `web_ui.path_prefix` does not.
+
+The resolver implements `Nowo\VaultBundle\Routing\VaultScopeRouteResolverInterface`:
+
+```php
+final class ProjectScopeRoutes implements VaultScopeRouteResolverInterface
+{
+    public function scopeFor(array $parameters): ?string      // ['id' => '42'] => 'project-42', null => 404
+    {
+        return ctype_digit($parameters['id'] ?? '') ? 'project-' . $parameters['id'] : null;
+    }
+
+    public function parametersFor(string $scope): ?array       // 'project-42' => ['id' => 42], null = not this mount
+    {
+        return preg_match('/^project-(\d+)$/', $scope, $m) === 1 ? ['id' => (int) $m[1]] : null;
+    }
+}
+```
+
+It is a mapping, not an access check. On a mounted request the bundle maps the parameters to the scope key at
+`kernel.controller` (after the firewall). A refused mapping or an invalid key answers 404. The scope controller then
+checks membership through `scopes.access_resolver`, exactly as on the `/scopes/{scope}` routes. Every scope URL the
+bundle generates goes to the first mount whose `parametersFor()` serves the scope: links, chips, form actions,
+pagers, back links and the redirects after a save. In templates, use `nowo_vault_scope_path(routes, key, scope, params)`.
+Keep both methods cheap and stateless: they run for every generated scope URL and must hold no per-request memo
+(FrankenPHP worker mode).
 
 ## Temporary grants (`grants.temporary`)
 

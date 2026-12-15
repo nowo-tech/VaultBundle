@@ -35,6 +35,7 @@ use Nowo\VaultBundle\Entity\VaultExtensionToken;
 use Nowo\VaultBundle\Entity\VaultSettings;
 use Nowo\VaultBundle\EventListener\VaultConflictListener;
 use Nowo\VaultBundle\EventListener\VaultRequestBoundaryListener;
+use Nowo\VaultBundle\EventListener\VaultScopeMountListener;
 use Nowo\VaultBundle\EventListener\VaultUnitOfWorkSubscriber;
 use Nowo\VaultBundle\EventListener\VaultUserGateListener;
 use Nowo\VaultBundle\Form\VaultItemFormType;
@@ -55,6 +56,7 @@ use Nowo\VaultBundle\Repository\VaultGrantRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultSettingsRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultTagRepositoryInterface;
+use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Nowo\VaultBundle\Security\AllowAllVaultAccessChecker;
 use Nowo\VaultBundle\Security\ConfigurableVaultAccessChecker;
 use Nowo\VaultBundle\Security\ConfigVaultPasswordPolicyResolver;
@@ -105,6 +107,7 @@ use Psr\Clock\ClockInterface;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\ClassExistenceResource;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
+use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -232,6 +235,11 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $container->setParameter('nowo_vault.web_ui.host_note_template', $config['web_ui']['host_note_template']);
         $container->setParameter('nowo_vault.web_ui.header_actions', $config['web_ui']['header_actions']);
         $container->setParameter('nowo_vault.web_ui.destructive_actions_in_menu', (bool) $config['web_ui']['destructive_actions_in_menu']);
+        // 2.7 (Beacon VA-SCOPE-LAYOUT): owner context slot, kit header switch, scope list toolbar, empty-state note.
+        $container->setParameter('nowo_vault.web_ui.scope_context_template', $config['web_ui']['scope_context_template']);
+        $container->setParameter('nowo_vault.web_ui.scope_page_header', (bool) $config['web_ui']['scope_page_header']);
+        $container->setParameter('nowo_vault.web_ui.scope_list_toolbar', (bool) $config['web_ui']['scope_list_toolbar']);
+        $container->setParameter('nowo_vault.web_ui.empty_note_template', $config['web_ui']['empty_note_template']);
         $container->setParameter('nowo_vault.sharing.enabled', (bool) $config['sharing']['enabled']);
         // 1.18.0 database.conditional_mapping: the entities / tables of disabled features (ConditionalMappingPass).
         $unmappedClasses = [];
@@ -498,7 +506,7 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
      * Scope vaults (1.16.0): the host resolver behind the request-scoped cache, and the route keys of disabled
      * features. Fails at compile time when scopes are enabled without a resolver.
      *
-     * @param array{enabled: bool, access_resolver: string|null} $scopes
+     * @param array{enabled: bool, access_resolver: string|null, routes: list<array{prefix: string, name_prefix: string, resolver: string, requirements: array<string, string>}>, fallback_redirect: bool} $scopes
      * @param array{enabled: bool, per_page: int} $catalogue
      */
     private function registerScopes(array $scopes, array $catalogue, bool $health, ContainerBuilder $container): void
@@ -527,6 +535,10 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             ->addTag('kernel.event_listener', ['event' => VaultRequestBoundaryListener::WORKER_MESSAGE_FAILED, 'method' => 'onBoundary', 'priority' => -2048]));
 
         $container->setParameter('nowo_vault.scopes.enabled', $scopes['enabled']);
+        if (!$scopes['enabled'] && $scopes['routes'] !== []) {
+            throw new LogicException('nowo_vault.scopes.routes requires nowo_vault.scopes.enabled.');
+        }
+        $this->registerScopeMounts($scopes['routes'], $scopes['fallback_redirect'], $container);
         $enabled = ['item_attachment'];
         if ($scopes['enabled']) {
             $enabled = [...$enabled, ...self::SCOPE_ROUTE_KEYS];
@@ -538,7 +550,34 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             }
         }
         $container->setParameter('nowo_vault.enabled_optional_route_keys', $enabled);
+        // 2.7: the scope list links to the health page only when its route exists.
+        $container->setParameter('nowo_vault.scopes.health_route', in_array('health', $enabled, true));
         $container->setParameter('nowo_vault.catalogue.per_page', $catalogue['per_page']);
+    }
+
+    /**
+     * 2.7 `scopes.routes`: the mounts go to the route loader and the scope URL generator (with a service locator of
+     * their resolvers); the mount listener is tagged only when a mount exists. Mounts without `scopes.enabled` are
+     * refused at compile time.
+     *
+     * @param list<array{prefix: string, name_prefix: string, resolver: string, requirements: array<string, string>}> $mounts
+     */
+    private function registerScopeMounts(array $mounts, bool $fallbackRedirect, ContainerBuilder $container): void
+    {
+        $resolvers = [];
+        foreach ($mounts as $mount) {
+            $resolvers[$mount['resolver']] = new Reference($mount['resolver']);
+        }
+
+        $container->setParameter('nowo_vault.scopes.routes', $mounts);
+        $container->setParameter('nowo_vault.scopes.fallback_redirect', $fallbackRedirect && $mounts !== []);
+        $container->getDefinition(VaultScopeUrlGenerator::class)
+            ->setArgument('$mounts', $mounts)
+            ->setArgument('$resolvers', ServiceLocatorTagPass::register($container, $resolvers));
+        if ($mounts !== []) {
+            $container->getDefinition(VaultScopeMountListener::class)
+                ->addTag('kernel.event_listener', ['event' => 'kernel.controller', 'method' => 'onKernelController', 'priority' => 64]);
+        }
     }
 
     /**

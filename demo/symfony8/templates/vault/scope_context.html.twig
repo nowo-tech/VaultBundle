@@ -1,0 +1,11 @@
+{#- 2.7 demo owner context (nowo_vault.web_ui.scope_context_template): the host project's header and its page-actions
+    menu, drawn from the vault page's header actions (page.header.actions; web_ui.scope_page_header is false). -#}
+<header class="demo-project-header" data-testid="demo-project-header">
+    <h1>Demo project</h1>
+    <p>Project vault of {{ scope }}</p>
+    <nav class="demo-project-actions" data-testid="demo-page-actions" aria-label="Page actions">
+        {% for action in page.header.actions %}
+            {{ include(nowo_ui_partial('action', page.bundle), {action: action, context: 'toolbar', bundle: page.bundle}, false) }}
+        {% endfor %}
+    </nav>
+</header>

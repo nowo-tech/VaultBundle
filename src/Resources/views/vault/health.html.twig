@@ -4,12 +4,19 @@
   columns title, status; rows = list<VaultHealthItemResult> (flags only: weak reasons, reuse group, age, breached;
   never a password, a fingerprint or a hash); row action View; EmptyState).
   Also: scope, report (VaultHealthReport: examined, skipped, generatedAt, counts), routes.
-  Data blocks filled: nowo_ui_list_filters (summary), nowo_ui_list_row.
+  Data blocks filled: nowo_ui_page_header (2.7: vault_scope_context, then the kit header unless web_ui.scope_page_header
+  is false), nowo_ui_list_filters (summary), nowo_ui_list_row.
 #}
 {% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoVaultBundle' %}
 
 {% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% endblock %}
+
+{#- 2.7: the host's owner context above the page; the kit header unless web_ui.scope_page_header is false -#}
+{% block nowo_ui_page_header %}
+    {% block vault_scope_context %}{{ include('@NowoVaultBundle/vault/_scope_context.html.twig') }}{% endblock %}
+    {% if nowo_vault_scope_page_header ?? true %}{{ parent() }}{% endif %}
+{% endblock %}
 
 {% block nowo_ui_list_filters %}
     {% set _b = page.bundle %}
