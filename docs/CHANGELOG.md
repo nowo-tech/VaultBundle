@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.7.0] - 2026-12-15](#270---2026-12-15)
 - [[2.6.1] - 2026-12-13](#261---2026-12-13)
 - [[2.6.0] - 2026-11-27](#260---2026-11-27)
 - [[2.5.1] - 2026-11-26](#251---2026-11-26)
@@ -70,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-15
+
 ### Added
 
 Beacon asks VA-SCOPE-LAYOUT and CARD-PRIMARY (item 3); every option is off by default, so a 2.6 host sees no change
@@ -115,6 +118,8 @@ unless it opts in.
   `name_prefix` whose route names collide with the bundle's own routes.
 - The fallback 301 of the catalogue, health and new item pages follows the page's own permission check.
 - Demo: a project vault at `/projects/1/vault` with every option on, and a Playwright spec (`scope-vault.spec.ts`).
+
+[2.7.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v2.7.0
 
 ## [2.6.1] - 2026-12-13
 
@@ -1596,7 +1601,7 @@ First stable release of **VaultBundle** — password and secrets vault for Symfo
 - Replaced Yopass share/E2E scaffolding with vault domain model
 - Documentation rewritten for vault use cases
 
-[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.7.0...HEAD
 [1.3.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.3.0
 [1.2.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.2.0
 [1.1.5]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.1.5
