@@ -132,10 +132,10 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         self::assertCount(0, $toolbar->filterXPath('//*[contains(@class, "nowo-ui-filters-collapse")]'), 'The search does not fold on its own.');
 
         // CARD-PRIMARY: New item again in the list card, same dialog, own testid.
-        $card = $toolbar->filterXPath('//*[@data-testid="vault-new-item-card"]');
+        $card = $crawler->filterXPath('//*[@data-testid="vault-new-item-card"]');
         self::assertCount(1, $card);
         self::assertSame('vault-new-item-dialog', $card->attr('aria-controls'));
-        self::assertNull($card->attr('data-vault-card-primary'));
+        self::assertNotNull($card->attr('data-nowo-ui-card-primary'));
 
         // Catalogue and health on the mount; their back links too.
         $crawler = $client->request('GET', self::MOUNT . '/catalogue?type=login');
@@ -258,7 +258,7 @@ final class VaultScopeMountsEndToEndTest extends WebTestCase
         $card = $crawler->filterXPath('//*[@data-testid="vault-new-item-card"]');
         self::assertCount(1, $card);
         self::assertSame('vault-new-item-dialog', $card->attr('aria-controls'));
-        self::assertCount(1, $crawler->filterXPath('//*[@data-testid="vault-new-item"][@data-vault-card-primary]'), 'The header entry carries the interim mark.');
+        self::assertCount(1, $crawler->filterXPath('//*[@data-testid="vault-new-item"][not(@data-nowo-ui-card-primary)]'), 'The header entry stays.');
         self::assertCount(0, $crawler->filterXPath('//*[@data-testid="vault-scope-context"]'), 'No owner context on personal pages.');
     }
 

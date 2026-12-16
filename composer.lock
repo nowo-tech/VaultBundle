@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "362478ec87e9308bf6efa499d474efd5",
+    "content-hash": "5d5e206187760df749c53ee1a6888c32",
     "packages": [
         {
             "name": "doctrine/collections",
@@ -1264,16 +1264,16 @@
         },
         {
             "name": "nowo-tech/ui-kit-bundle",
-            "version": "v2.82.0",
+            "version": "v2.86.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/UiKitBundle.git",
-                "reference": "f2541bd97cd07663a389de047915d993eb5d50c4"
+                "reference": "fc67de62ab640ddc6b77cf7c7722e8096aa7503e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/UiKitBundle/zipball/f2541bd97cd07663a389de047915d993eb5d50c4",
-                "reference": "f2541bd97cd07663a389de047915d993eb5d50c4",
+                "url": "https://api.github.com/repos/nowo-tech/UiKitBundle/zipball/fc67de62ab640ddc6b77cf7c7722e8096aa7503e",
+                "reference": "fc67de62ab640ddc6b77cf7c7722e8096aa7503e",
                 "shasum": ""
             },
             "require": {
@@ -1294,7 +1294,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.0",
-                "igor-php/igor-php": "^0.9.7 || ^0.10.0 || ^0.11.0",
+                "igor-php/igor-php": "^0.9.7 || ^0.10.0 || ^0.11.0 || ^0.12.0",
                 "nowo-tech/brand-contracts": "^1.0",
                 "nowo-tech/phpstan-frankenphp": "^1.0",
                 "phpstan/extension-installer": "^1.0",
@@ -1307,6 +1307,7 @@
                 "symfony/dom-crawler": "^7.4 || ^8.0",
                 "symfony/form": "^7.4 || ^8.0",
                 "symfony/http-client": "^7.4 || ^8.0",
+                "symfony/security-core": "^7.4 || ^8.0",
                 "symfony/validator": "^7.4 || ^8.0",
                 "symfony/yaml": "^7.4 || ^8.0",
                 "vincentlanglet/twig-cs-fixer": "^3.0 || ^4.0"
@@ -1316,6 +1317,7 @@
                 "phpunit/phpunit": "UI bundles: require-dev, to run Nowo\\UiKitBundle\\Test\\PageContractTestCase (REQ-UI-003 contract test)",
                 "symfony/form": "For the optional AppearanceType / AppearancePaletteType forms (appearance SPI)",
                 "symfony/http-client": "For the optional release_check feature (GitHub release-version dialog)",
+                "symfony/security-core": "The header actions slot passes the authenticated user (UserInterface) to providers; add symfony/security-bundle for the token storage. Without them the viewer is null.",
                 "symfony/ux-icons": "For icon_set: ux_icon in row actions and icons",
                 "symfony/validator": "Colour validation in the optional appearance forms"
             },
@@ -1363,8 +1365,8 @@
                 "issues": "https://github.com/nowo-tech/UiKitBundle/issues",
                 "source": "https://github.com/nowo-tech/UiKitBundle"
             },
-            "time": "2026-12-03T03:20:08+00:00",
-            "published-time": "2026-12-03T03:23:56+00:00"
+            "time": "2026-12-16T05:26:47+00:00",
+            "published-time": "2026-12-16T05:33:12+00:00"
         },
         {
             "name": "psr/cache",

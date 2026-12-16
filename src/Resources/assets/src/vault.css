@@ -185,18 +185,6 @@
     background: transparent;
 }
 
-/* 2.7 interim CARD-PRIMARY: the list's create action at the top right of the list card. */
-.vault-card-primary {
-    display: flex;
-    justify-content: flex-end;
-    margin-block-end: 0.75rem;
-}
-
-.vault-scope-toolbar__head .vault-card-primary {
-    margin-inline-start: auto;
-    margin-block-end: 0;
-}
-
 /* 2.7 (web_ui.empty_note_template): the host note right under the empty state. */
 .vault-empty-note {
     max-inline-size: 40rem;

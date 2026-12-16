@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
 - [To 2.6.0](#to-260)
 - [To 2.5.1](#to-251)
@@ -106,6 +107,27 @@
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
 
+## To 2.8.0
+
+From **2.7.x**:
+
+```bash
+composer update nowo-tech/vault-bundle nowo-tech/ui-kit-bundle
+```
+
+`nowo-tech/ui-kit-bundle` must be `^2.86.1`. No configuration change.
+
+**Card primary action.** The list card's copy of *New item* is now UiKit's native card primary action. The routes, label,
+dialog, gates and the test id `vault-new-item-card` are the same; the copy sits in the header row of the table card and
+carries the header entry's variant.
+
+- The interim template `ui/_card_primary_action.html.twig` is removed. A host that overrode it, or that printed the
+  `nowo_vault_card_primary` variable, deletes the override: UiKit draws the copy (`theme.pages.list.card_primary_action`
+  is not needed, the vault lists switch it on per page).
+- The `.vault-card-primary` CSS class is removed.
+- `VaultPageFactory::cardPrimaryAction()` and `VaultPages::CARD_PRIMARY_ATTRIBUTE` are deprecated and will be removed in
+  3.0; the header action is marked with `View\Action::$cardPrimary` instead of `data-vault-card-primary`.
+
 ## To 2.7.0
 
 From **2.6.x**:
@@ -163,9 +185,8 @@ back link to the scope list). Optional: `web_ui.share_secret_route` adds a *Shar
 non-member (the firewall entry point without a user, else `security.deny_status`). Keep resolvers as pure mappings and
 cover the mount prefix with `access_control`.
 
-**CARD-PRIMARY.** The list card's copy of *New item* is an interim bundle partial (`ui/_card_primary_action.html.twig`,
-`VaultPageFactory::cardPrimaryAction()`). When UiKit ships `View\Action::$cardPrimary`, a later minor will mark the
-action with it and remove the partial. The test id `vault-new-item-card` stays the same.
+**CARD-PRIMARY.** The list card's copy of *New item* is an interim bundle partial in 2.7.0 (replaced by UiKit's native
+card primary action in 2.8.0, see above). The test id `vault-new-item-card` stays the same.
 
 ## To 2.6.0
 

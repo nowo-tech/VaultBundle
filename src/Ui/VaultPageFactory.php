@@ -34,6 +34,8 @@ use function array_filter;
 use function ceil;
 use function max;
 
+use const E_USER_DEPRECATED;
+
 /**
  * Builds the UiKit view models of the manage pages (REQ-UI-003): page headers (title, intro, actions, back link),
  * columns, row actions (POST + CSRF-only FormViews; trash / purge / revoke / delete behind a Confirm), pagination,
@@ -65,27 +67,23 @@ final readonly class VaultPageFactory
      */
     public function context(array $vars): array
     {
-        // 2.7 CARD-PRIMARY (interim): the list card's copy of the marked header action.
-        $vars['nowo_vault_card_primary'] ??= ($vars['page'] ?? null) instanceof ListPage ? $this->cardPrimaryAction($vars['page']) : null;
-
         return $this->pages->context($vars);
     }
 
     /**
-     * Interim CARD-PRIMARY (2.7, Beacon D-20261215-10): the header action marked {@see VaultPages::CARD_PRIMARY_ATTRIBUTE}
-     * again, for the top right of the list card — same label, icon, target and dialog, primary, data-testid
-     * `<testid>-card`. Null without a marked action (e.g. the member may not create). Replaced by UiKit's
-     * `View\Action::$cardPrimary` once the kit ships it.
+     * The header action marked as the card primary action, as the list card draws it.
+     *
+     * @deprecated since 2.8.0, UiKit draws the copy itself (`View\Action::$cardPrimary`); use
+     *             `Action::cardCopyAttributes()` on the header action. Removed in 3.0.
      */
     public function cardPrimaryAction(ListPage $page): ?Action
     {
+        @trigger_error('VaultPageFactory::cardPrimaryAction() is deprecated since 2.8.0 and will be removed in 3.0: UiKit draws the card primary action.', E_USER_DEPRECATED);
+
         foreach ($page->header->actions as $action) {
-            if (($action->attributes[VaultPages::CARD_PRIMARY_ATTRIBUTE] ?? false) !== true) {
+            if (!$action->cardPrimary) {
                 continue;
             }
-            $attributes = $action->attributes;
-            unset($attributes[VaultPages::CARD_PRIMARY_ATTRIBUTE]);
-            $attributes['data-testid'] = ($attributes['data-testid'] ?? 'vault-card-primary') . '-card';
 
             return new Action(
                 $action->kind,
@@ -96,7 +94,7 @@ final readonly class VaultPageFactory
                 $action->method,
                 icon: $action->icon,
                 variant: 'primary',
-                attributes: $attributes,
+                attributes: $action->cardCopyAttributes(),
                 dialogId: $action->dialogId,
                 title: $action->title,
             );
@@ -150,7 +148,7 @@ final readonly class VaultPageFactory
         ?string $activeFolder,
         ?string $dashboardRoute,
     ): ListPage {
-        $create = $this->createActions($this->itemTypeActions($routes, null, $activeFolder));
+        $create = $this->createActions($this->itemTypeActions($routes, null, $activeFolder), $items !== []);
 
         return new ListPage(
             header: new PageHeader(
@@ -178,6 +176,7 @@ final readonly class VaultPageFactory
             actionsLabel: VaultPages::label('vault.list.actions'),
             filtersSubmit: new Action('filter', VaultPages::label('vault.action.search'), icon: 'filter'),
             filtersClear: new Action('cancel', VaultPages::label('vault.search.clear')),
+            cardPrimaryAction: true,
         );
     }
 
@@ -211,7 +210,7 @@ final readonly class VaultPageFactory
     /**
      * 2.2 (`web_ui.header_actions: page_actions`): the single "New item" entry that opens the item type chooser dialog
      * ({@see VaultPages::NEW_ITEM_DIALOG}); `primary` for the empty state, `secondary` for the page-actions menu.
-     * 2.7: `$cardPrimary` marks the header entry for the list card too ({@see self::cardPrimaryAction()}).
+     * 2.8: `$cardPrimary` marks the header entry for the list card too (UiKit `View\Action::$cardPrimary`).
      */
     public function newItemAction(string $variant = 'secondary', bool $cardPrimary = false): Action
     {
@@ -220,8 +219,9 @@ final readonly class VaultPageFactory
             VaultPages::label('vault.action.new_item'),
             icon: 'create',
             variant: $variant,
-            attributes: ['data-testid' => 'vault-new-item'] + ($cardPrimary ? [VaultPages::CARD_PRIMARY_ATTRIBUTE => true] : []),
+            attributes: ['data-testid' => 'vault-new-item'],
             dialogId: VaultPages::NEW_ITEM_DIALOG,
+            cardPrimary: $cardPrimary,
         );
     }
 
@@ -260,9 +260,10 @@ final readonly class VaultPageFactory
      *
      * @return list<Action>
      */
-    private function createActions(array $typeActions): array
+    private function createActions(array $typeActions, bool $hasRows): array
     {
-        return $this->pages->headerActionsInPageMenu() ? [$this->newItemAction(cardPrimary: true)] : $typeActions;
+        // The list card repeats "New item" only while the list has rows (an empty list has its own in the empty state).
+        return $this->pages->headerActionsInPageMenu() ? [$this->newItemAction(cardPrimary: $hasRows)] : $typeActions;
     }
 
     /**
@@ -472,7 +473,7 @@ final readonly class VaultPageFactory
         ?string $activeFolder,
         bool $canHealth = false,
     ): ListPage {
-        $actions = $canCreate ? $this->createActions($this->itemTypeActions($routes, $scope, $activeFolder)) : [];
+        $actions = $canCreate ? $this->createActions($this->itemTypeActions($routes, $scope, $activeFolder), $items !== []) : [];
         $toolbar = $this->pages->scopeListToolbar();
         if ($canCreate && $toolbar) {
             $actions[] = $this->addFolderAction();
@@ -515,6 +516,7 @@ final readonly class VaultPageFactory
             filtersClear: new Action('cancel', VaultPages::label('vault.search.clear')),
             // 2.7: inside the toolbar card the search does not fold on its own.
             filtersFold: $toolbar ? false : null,
+            cardPrimaryAction: true,
         );
     }
 
