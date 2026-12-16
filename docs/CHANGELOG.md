@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.8.0] - 2026-12-16](#280---2026-12-16)
 - [[2.7.0] - 2026-12-15](#270---2026-12-15)
 - [[2.6.1] - 2026-12-13](#261---2026-12-13)
 - [[2.6.0] - 2026-11-27](#260---2026-11-27)
@@ -71,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-16
+
 ### Changed
 
 - **Card primary action (UiKit 2.86).** The list card's copy of *New item* (`web_ui.header_actions: page_actions`) is now drawn by UiKit: the header entry is marked `cardPrimary` (only while the list has rows) and the items / scope items lists set `cardPrimaryAction: true`. Same routes, label, dialog and gates; the copy keeps the test id `vault-new-item-card` and sits at the top right of the table card, and it carries the header entry's variant (secondary).
@@ -83,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `VaultPageFactory::cardPrimaryAction()` and `VaultPages::CARD_PRIMARY_ATTRIBUTE` (no longer used); removed in 3.0.
+
+[2.8.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v2.8.0
 
 ## [2.7.0] - 2026-12-15
 
@@ -1614,7 +1619,7 @@ First stable release of **VaultBundle** — password and secrets vault for Symfo
 - Replaced Yopass share/E2E scaffolding with vault domain model
 - Documentation rewritten for vault use cases
 
-[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.8.0...HEAD
 [1.3.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.3.0
 [1.2.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.2.0
 [1.1.5]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.1.5
