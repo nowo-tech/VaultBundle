@@ -225,7 +225,6 @@ final class VaultPageFactoryTest extends TestCase
 
         self::assertSame([
             'page'                              => 1,
-            'nowo_vault_card_primary'           => null,
             'nowo_vault_host_note_template'     => null,
             'nowo_vault_sharing_enabled'        => true,
             'nowo_vault_scope_context_template' => null,

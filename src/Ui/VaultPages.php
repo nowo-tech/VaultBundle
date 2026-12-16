@@ -56,10 +56,9 @@ final readonly class VaultPages
     public const FOLDER_DIALOG = 'vault-folder-dialog';
 
     /**
-     * Interim CARD-PRIMARY mark (2.7, Beacon D-20261215-10): the header action carrying this attribute is drawn again
-     * at the top right of the list card ({@see VaultPageFactory::cardPrimaryAction()}). It stands in for UiKit's
-     * `View\Action::$cardPrimary` until the kit ships it; then the attribute becomes `cardPrimary: true` and the
-     * bundle's copy (`ui/_card_primary_action.html.twig`) goes away.
+     * Interim CARD-PRIMARY mark of 2.7.
+     *
+     * @deprecated since 2.8.0, no longer set: the header action carries `View\Action::$cardPrimary`. Removed in 3.0.
      */
     public const CARD_PRIMARY_ATTRIBUTE = 'data-vault-card-primary';
 

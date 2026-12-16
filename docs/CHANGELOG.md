@@ -71,6 +71,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Card primary action (UiKit 2.86).** The list card's copy of *New item* (`web_ui.header_actions: page_actions`) is now drawn by UiKit: the header entry is marked `cardPrimary` (only while the list has rows) and the items / scope items lists set `cardPrimaryAction: true`. Same routes, label, dialog and gates; the copy keeps the test id `vault-new-item-card` and sits at the top right of the table card, and it carries the header entry's variant (secondary).
+- `nowo-tech/ui-kit-bundle` constraint `^2.86.1` (was `^2.68`).
+
+### Removed
+
+- The interim template `ui/_card_primary_action.html.twig`, the `nowo_vault_card_primary` template variable and the `.vault-card-primary` CSS.
+
+### Deprecated
+
+- `VaultPageFactory::cardPrimaryAction()` and `VaultPages::CARD_PRIMARY_ATTRIBUTE` (no longer used); removed in 3.0.
+
 ## [2.7.0] - 2026-12-15
 
 ### Added

@@ -11,8 +11,11 @@ use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\VaultBundle\Dto\VaultCataloguePage;
 use Nowo\VaultBundle\Dto\VaultHealthItemResult;
 use Nowo\VaultBundle\Dto\VaultHealthReport;
+use Nowo\VaultBundle\Entity\VaultItem;
+use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Routing\VaultScopeRouteResolverInterface;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
+use Nowo\VaultBundle\Tests\Stub\TestUser;
 use Nowo\VaultBundle\Tests\Support\PageFixtures;
 use Nowo\VaultBundle\Ui\VaultPageFactory;
 use Nowo\VaultBundle\Ui\VaultPages;
@@ -56,33 +59,43 @@ final class VaultPageFactory270Test extends TestCase
         self::assertNull($default->filtersFold);
     }
 
-    public function testCardPrimaryCopyOfTheMarkedNewItemEntry(): void
+    public function testNewItemEntryIsTheUiKitCardPrimaryActionOnlyWhileTheListHasRows(): void
     {
         $routes  = PageFixtures::routes();
         $factory = PageFixtures::factory(new VaultPages(headerActions: VaultPages::HEADER_ACTIONS_PAGE_ACTIONS));
-        $page    = $factory->items($routes, [], [], [], new FormView(), null, null, null);
+        $item    = new VaultItem(VaultItemType::Login, 'Own', new TestUser(), 'c');
 
-        self::assertTrue($page->header->actions[0]->attributes[VaultPages::CARD_PRIMARY_ATTRIBUTE]);
-        self::assertArrayNotHasKey(VaultPages::CARD_PRIMARY_ATTRIBUTE, $page->empty?->action?->attributes ?? [], 'The empty-state action is not marked.');
+        $empty = $factory->items($routes, [], [], [], new FormView(), null, null, null);
+        self::assertFalse($empty->header->actions[0]->cardPrimary, 'An empty list has its own New item in the empty state.');
+        self::assertTrue($empty->cardPrimaryAction);
 
-        $copy = $factory->cardPrimaryAction($page);
+        $page = $factory->items($routes, [$item], [], [], new FormView(), null, null, null);
+        self::assertTrue($page->header->actions[0]->cardPrimary);
+        self::assertTrue($page->cardPrimaryAction);
+        self::assertFalse($page->empty?->action?->cardPrimary ?? false);
+        self::assertSame('vault-new-item-card', $page->header->actions[0]->cardCopyAttributes()['data-testid']);
+
+        // Buttons mode (default): the per-type buttons are not marked.
+        $buttons = PageFixtures::factory()->items($routes, [$item], [], [], new FormView(), null, null, null);
+        self::assertFalse($buttons->header->actions[0]->cardPrimary);
+    }
+
+    /**
+     * @group legacy
+     */
+    public function testDeprecatedCardPrimaryActionStillBuildsTheCopy(): void
+    {
+        $factory = PageFixtures::factory(new VaultPages(headerActions: VaultPages::HEADER_ACTIONS_PAGE_ACTIONS));
+        $page    = $factory->items(PageFixtures::routes(), [new VaultItem(VaultItemType::Login, 'Own', new TestUser(), 'c')], [], [], new FormView(), null, null, null);
+
+        $copy = @$factory->cardPrimaryAction($page);
         self::assertInstanceOf(Action::class, $copy);
         self::assertSame('vault-new-item-card', $copy->attributes['data-testid']);
-        self::assertArrayNotHasKey(VaultPages::CARD_PRIMARY_ATTRIBUTE, $copy->attributes);
         self::assertSame('primary', $copy->variant);
         self::assertSame(VaultPages::NEW_ITEM_DIALOG, $copy->dialogId);
-        self::assertSame($page->header->actions[0]->label, $copy->label);
-        self::assertSame($copy->attributes, $factory->context(['page' => $page])['nowo_vault_card_primary']?->attributes);
 
-        // Without a test id the copy still gets one; unmarked actions are skipped.
-        $bare = new ListPage(new PageHeader('t', null, [new Action('custom', 'x'), new Action('create', 'New', '/new', attributes: [VaultPages::CARD_PRIMARY_ATTRIBUTE => true])]), []);
-        self::assertSame('vault-card-primary-card', $factory->cardPrimaryAction($bare)?->attributes['data-testid']);
-
-        // Buttons mode (default): nothing marked, no copy.
-        $buttons = PageFixtures::factory();
-        self::assertNull($buttons->cardPrimaryAction($buttons->items($routes, [], [], [], new FormView(), null, null, null)));
-        self::assertNull($buttons->context(['page' => 1])['nowo_vault_card_primary']);
-        self::assertSame('kept', $buttons->context(['page' => $page, 'nowo_vault_card_primary' => 'kept'])['nowo_vault_card_primary']);
+        $bare = new ListPage(new PageHeader('t', null, [new Action('custom', 'x')]), []);
+        self::assertNull(@$factory->cardPrimaryAction($bare));
     }
 
     public function testScopeOptionsReachThePageContext(): void

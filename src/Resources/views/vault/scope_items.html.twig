@@ -7,7 +7,7 @@
   with the `lock` icon).
   Also: scope, access (VaultScopeAccess), items, permissions (item id => VaultPermission|null), folders, tags,
   folderForm (VaultFolderCreateType, null without create), activeFolder, activeTag, searchQuery, filtered (2.7: a
-  folder / tag / search / page > 1 is set), routes, nowo_vault_card_primary (2.7, interim CARD-PRIMARY).
+  folder / tag / search / page > 1 is set), routes. 2.8: the list card's copy of New item is drawn by UiKit (View\Action::$cardPrimary).
   Every scope URL goes through nowo_vault_scope_path() (2.7: the host mount of the scope, scopes.routes).
   Data blocks filled: nowo_ui_page_header (2.7: vault_scope_context, then the kit header unless
   web_ui.scope_page_header is false), nowo_ui_list_filters (folders and tags panels, then the default search region;
@@ -48,7 +48,6 @@
                             {% endfor %}
                         </ul>
                     {% endif %}
-                    {% if page.rows is not empty %}{{ include('@NowoVaultBundle/ui/_card_primary_action.html.twig', {bundle: _b}) }}{% endif %}
                 </div>
                 {{ parent() }}
                 {% if tags is not empty %}
@@ -118,7 +117,6 @@
         {% endif %}
 
         {{ parent() }}
-        {% if page.rows is not empty %}{{ include('@NowoVaultBundle/ui/_card_primary_action.html.twig', {bundle: _b}) }}{% endif %}
     {% endif %}
 {% endblock %}
 
