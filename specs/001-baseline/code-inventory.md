@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/vault-bundle`  
-**Last audited**: 2026-11-26 (2.5.0; the 2.4.0 stamp "2026-11-27" was a typo for 2026-11-23)
+**Last audited**: 2026-12-17 (2.8.0: 6 files of 2.7.0, FR-SCOPE-MOUNT-001); 2026-11-26 (2.5.0; the 2.4.0 stamp "2026-11-27" was a typo for 2026-11-23)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -446,6 +446,17 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Internal/VaultTransactionLevelInterface.php` | Transaction nesting level of the vault connection | FR-EVT-005 |
 | `Internal/DeferredVaultEventBoundaryListener.php` | Request / message / command boundaries of held notifications | FR-EVT-005 |
 
+## Scope route mounting and list toolbar (2.7.0)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Routing/VaultScopeRouteResolverInterface.php` | Host port of a scope route mount: route parameters to scope key and back (`scopes.routes.*.resolver`, 2.7.0) | FR-SCOPE-MOUNT-001 |
+| `Routing/VaultScopeUrlGenerator.php` | Scope page URLs on the first host mount serving the scope, else the `/scopes/{scope}` fallback; stateless (2.7.0) | FR-SCOPE-MOUNT-001 |
+| `EventListener/VaultScopeMountListener.php` | `kernel.controller` mapping of mounted route parameters to the `scope` argument; a refused mapping is answered like a non-member (2.7.0, ZKK-L1) | FR-SCOPE-MOUNT-001 |
+| `Twig/VaultScopeUrlExtension.php` | Twig function `nowo_vault_scope_path()` (2.7.0) | FR-SCOPE-MOUNT-001 |
+| `Resources/views/vault/_scope_context.html.twig` | Owner context slot above the scope pages (`web_ui.scope_context_template`, 2.7.0) | FR-SCOPE-MOUNT-001 |
+| `Resources/views/vault/_folder_dialog.html.twig` | Add folder dialog of the scope list toolbar, body is the folder form (`web_ui.scope_list_toolbar`, 2.7.0) | FR-SCOPE-MOUNT-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -479,6 +490,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | Host commands, queries and id access (2.1) | 24 | 24 |
 | Private entity manager, XML mapping and conditional mapping (1.18-1.19) | 20 | 20 |
 | Forms and views (REQ-TWIG-005 / REQ-UI-003) | 5 | 5 |
-| **Total production sources** | **295** | **295** |
+| Scope route mounting and list toolbar (2.7.0) | 6 | 6 |
+| **Total production sources** | **301** | **301** |
 
-Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 295 (2026-11-26, 2.5.0).
+Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 301 (2026-12-17, 2.8.0).

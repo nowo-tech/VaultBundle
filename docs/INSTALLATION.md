@@ -32,10 +32,14 @@ composer require nowo-tech/vault-bundle
 
 ## Symfony Flex recipe
 
-When using Flex, the recipe registers:
+When using Flex, the recipe registers the bundle and copies:
 
 - `config/packages/nowo_vault.yaml`
+- `config/packages/security_nowo_vault.yaml` (`security.access_control` entries for `/tools/vault` and `/api/vault/extension`, REQ-SEC-004)
 - `config/routes/nowo_vault.yaml`
+
+It also adds `VAULT_ENCRYPTION_KEY` to `.env`. The recipe sources live in this repository under the legacy path
+`.symfony/recipes/nowo-tech/vault-bundle/1.0.0/` (`manifest.json`, `post-install.txt` and the `config/` files above).
 
 Manual install:
 

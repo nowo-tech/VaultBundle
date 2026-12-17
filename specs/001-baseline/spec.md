@@ -129,10 +129,11 @@ As an integrator, I hook list/access events to enforce custom team rules.
 - **FR-DB-004**: Opt-in private entity manager (`database.private_entity_manager`): own registry and repository factory, savepoints around vault writes, rollback tracking, dropped at every unit-of-work boundary (REQ-ARCH-001 rule 6, REQ-RUNTIME-002).
 - **FR-DB-005**: `database.conditional_mapping`: entities and tables of disabled features left out of mapping and schema tools; raw DBAL access to unmapped token rows.
 - **FR-DB-006**: XML mapping of every entity for DDD hosts.
+- **FR-SCOPE-MOUNT-001** (2.7.0, Beacon asks VA-SCOPE-LAYOUT and CARD-PRIMARY): `scopes.routes` mounts the scope pages under a host prefix (`prefix`, `name_prefix`, `resolver`: `Routing\VaultScopeRouteResolverInterface`, a mapping and never an access check); `VaultScopeUrlGenerator` and the Twig function `nowo_vault_scope_path()` build every scope URL on the mount, the `/scopes/{scope}` routes stay as the fallback (`scopes.fallback_redirect` answers 301 after the membership check); `VaultScopeMountListener` maps the route parameters to the `scope` argument and answers a refused mapping like a non-member (ZKK-L1); `web_ui.scope_context_template` (`_scope_context.html.twig`), `web_ui.scope_page_header` and `web_ui.scope_list_toolbar` (`_folder_dialog.html.twig`) are off by default. All stateless (worker mode).
 
 ## Success Criteria
 
-- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (285/285 mapped, audited 2026-11-27 on v2.4.0; 7 co-located `*.test.ts` excluded).
+- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (301/301 mapped, audited 2026-12-17 on v2.8.0; 8 co-located `*.test.ts` excluded).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan, Vitest where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.
