@@ -131,6 +131,21 @@ final class ClientApiGuardKernelTest extends KernelTestCase
     }
 
     #[Test]
+    public function aSessionHasABudgetOfItsOwn(): void
+    {
+        $this->bootApi('private_id_new_worker_apiread');
+        for ($i = 0; $i < 120; ++$i) {
+            self::json($this->api('alice', 'GET', '/me'));
+        }
+        $spent = $this->api('alice', 'GET', '/me', null, [], '192.0.2.2');
+        self::assertError(429, 'rate_limited', $spent);
+        self::assertGreaterThan(0, (int) $spent->headers->get('Retry-After'));
+        self::json($this->api('bob', 'GET', '/me'));
+        $this->clock()->modify('+61 seconds');
+        self::json($this->api('alice', 'GET', '/me'));
+    }
+
+    #[Test]
     public function aClosedModuleIsSaidWithAndWithoutAKnownPerson(): void
     {
         $this->bootApi();

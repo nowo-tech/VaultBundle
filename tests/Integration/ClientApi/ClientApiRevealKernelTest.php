@@ -177,6 +177,20 @@ final class ClientApiRevealKernelTest extends KernelTestCase
      * Test plan 14.
      */
     #[Test]
+    public function theLimitsOfTheVaultCountToo(): void
+    {
+        $this->bootApi();
+        $id = $this->login('alice', 'T');
+        for ($i = 0; $i < 200; ++$i) {
+            self::json($this->reveal('alice', $id));
+        }
+        $refused = $this->reveal('alice', $id);
+        self::assertError(429, 'rate_limited', $refused);
+        self::assertGreaterThan(0, (int) $refused->headers->get('Retry-After'));
+        self::assertCount(1, $this->eventsNamed(VaultEvents::REVEAL_THROTTLED));
+    }
+
+    #[Test]
     public function twentyDifferentItemsAnHourForAPerson(): void
     {
         $this->bootApi();

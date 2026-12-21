@@ -235,7 +235,7 @@ final class VariantKernel extends BaseKernel
                 if ($api === 'api') {
                     $vault['client_api'] += ['recent_check' => 'app.client_api', 'token_revoker' => 'app.client_api', 'reveal' => true, 'budgets' => ['invalid_token' => 5, 'token' => 5000]];
                     // The limits of the vault itself out of the way of the item limit.
-                    $vault['reveal']                               = ['rate_limit' => ['per_user_per_minute' => 5000, 'per_user_per_hour' => 50000, 'per_user_item_field_per_minute' => 5000]];
+                    $vault['reveal']                               = ['rate_limit' => ['per_user_per_minute' => 5000, 'per_user_per_hour' => 50000, 'per_user_item_field_per_minute' => 200]];
                     $vault['security']['secret_access_rate_limit'] = ['max_requests' => 5000];
                 }
             }

@@ -96,7 +96,8 @@ final class GrantExpiryTimeZoneKernelTest extends KernelTestCase
 
         $rows = $this->container->get(VaultGrantRepositoryInterface::class);
         assert($rows instanceof VaultGrantRepositoryInterface && $rows instanceof VaultGrantExpiryRepositoryInterface);
-        $this->sql('SELECT 1', []);
+        // Read the row again, not the object in memory.
+        $this->sql('UPDATE vault_grants SET id = id WHERE id = ?', ['none']);
         $stored = $rows->findByResource($type, $target)[0] ?? null;
         self::assertSame($expiresAt->getTimestamp(), $stored?->getExpiresAt()?->getTimestamp(), 'the same instant');
         self::assertSame(VaultGrantResult::Unchanged, $grant($expiresAt), 'the same instant again changes nothing');

@@ -78,7 +78,7 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 | `DependencyInjection\Compiler\CsrfProtectionPass` | compile time only | none | N/A | N/A |
 | `Form\VaultItemFormType`, `Form\VaultShareType` | yes | FormKit trait fields (merger, profile name, bound builder restored in `finally`) | ✅ | ✅ |
 | 3 controllers (`VaultManageController`, `VaultRuntimeConfigController`, `VaultBrowserExtensionController`) | yes (public) | none (`readonly` dependencies) | ✅ | ✅ |
-| 2 commands (`nowo:vault:reencrypt`, `nowo:vault:extension-tokens:purge`) | CLI only | none | N/A | N/A |
+| 3 commands (`nowo:vault:reencrypt`, `nowo:vault:extension-tokens:purge`, `nowo:vault:client-api:purge`) | CLI only | none | N/A | N/A |
 
 Entities, DTOs, events, enums and value objects are created per call; none is stored in a service property. Note: `services.yaml` registers the whole `src/` tree (including `Entity/`, `Event/`, `Dto/`) as autowired services; they are never requested and are removed by the container, so this has no runtime effect.
 

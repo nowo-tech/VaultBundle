@@ -125,6 +125,10 @@ No configuration change. No migration unless you turn the new client API on.
 503. If you turn the API off later, Doctrine proposes to drop them. Until you do, the personal-data export and erasure
 still cover their rows.
 
+With the API on, your own calls of `VaultClientItemsInterface::reveal()` count for the same item limit. They can throw
+`VaultItemLimitReachedException` and `VaultItemLimitUnavailableException`, the second one always inside a transaction of
+yours. With the API off nothing changes.
+
 **Expiry of temporary grants.** `grantAs()`, the grant ports and the client services now convert `expiresAt` to the
 server's time zone (`date_default_timezone_get()`). If you always passed dates in that zone, nothing changes. If you passed
 another zone and corrected the difference yourself, remove that correction. Grants already stored keep the wall clock they

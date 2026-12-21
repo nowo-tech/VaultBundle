@@ -11,9 +11,11 @@ use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultEvents;
+use Nowo\VaultBundle\Event\VaultItemAccessCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemListQueryEvent;
 use Nowo\VaultBundle\Event\VaultItemListResultEvent;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
+use Nowo\VaultBundle\Event\VaultAccessAction;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -146,6 +148,24 @@ final class ClientApiReadKernelTest extends KernelTestCase
         self::assertError(404, 'not_found', $this->reveal('alice', $item));
         self::assertSame([], $this->titles('alice', 'vault=personal'));
         self::assertSame([], $this->titles('bob', 'vault=shared'));
+    }
+
+    /**
+     * A grant that is revoked between the check of the item and the answer.
+     */
+    #[Test]
+    public function aGrantRevokedMeanwhileGivesNothing(): void
+    {
+        $this->bootApi();
+        self::assertSame([], $this->titles('erin', 'vault=org-1'));
+        $item  = $this->login('alice', 'T');
+        $grant = $this->shareItem('alice', $item, 'bob');
+        $this->dispatcher()->addListener(VaultEvents::ITEM_ACCESS_CHECK, function (VaultItemAccessCheckEvent $event) use ($grant): void {
+            if ($event->getAction() === VaultAccessAction::Share) {
+                self::hostManager($this->container)->getConnection()->executeStatement('DELETE FROM vault_grants WHERE id = ?', [$grant]);
+            }
+        });
+        self::assertError(404, 'not_found', $this->api('bob', 'GET', '/items/' . $item));
     }
 
     /**

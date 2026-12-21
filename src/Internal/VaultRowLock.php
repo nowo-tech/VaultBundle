@@ -17,6 +17,7 @@ use Nowo\VaultBundle\Enum\VaultResourceType;
 
 use function ksort;
 use function mb_check_encoding;
+use function str_contains;
 
 /**
  * Loads one vault row by exact id for a 2.1 command (audit YF-L1). Inside a write unit the row is read with
@@ -119,11 +120,12 @@ final class VaultRowLock
     }
 
     /**
-     * Whether a database can hold this id at all. PostgreSQL answers an id that is not UTF-8 with an error, which would
-     * tell it apart from an unknown one (2.9.0).
+     * Whether a database can hold this id at all. PostgreSQL answers an id that is not UTF-8 or has a NUL byte with an
+     * error, which would tell it apart from an unknown one (2.9.0). MySQL and MariaDB ignore a NUL byte when they compare,
+     * so they would find the row of another id.
      */
     public static function isReadableId(string $id): bool
     {
-        return $id !== '' && mb_check_encoding($id, 'UTF-8');
+        return $id !== '' && !str_contains($id, "\0") && mb_check_encoding($id, 'UTF-8');
     }
 }

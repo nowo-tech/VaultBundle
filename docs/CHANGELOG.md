@@ -99,7 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [UPGRADING](UPGRADING.md#to-2100).
 - A console command or a main request that a listener ran inside a vault write dropped the vault's entity manager, and the
   write failed. The manager now stays until the write has ended, and the notifications of the write are kept.
-- An item, folder or tag id that is not valid UTF-8 gave a database error on PostgreSQL in the query port and the
+- An item, folder or tag id that is not valid UTF-8 or has a NUL byte gave a database error on PostgreSQL in the query port and the
   repositories. It is now answered like an unknown id.
 
 ### Security

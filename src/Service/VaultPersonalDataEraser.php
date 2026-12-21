@@ -143,9 +143,7 @@ final readonly class VaultPersonalDataEraser implements VaultPersonalDataEraserI
             ? ($this->tokenTable ?? new VaultExtensionTokenTable())->deleteForUser($em, $userId, $this->users?->mapsById() === true, $batchSize)
             : $this->deleteByIds($em, VaultExtensionToken::class, $this->ownedIds($em, VaultExtensionToken::class, 'user', $who, $userId), $batchSize);
 
-        $clientUses = $this->clientTables instanceof VaultClientTables
-            ? (int) $this->inBatch($em, fn (EntityManagerInterface $em): int => $this->clientTables->erase($em->getConnection(), $userId))
-            : 0;
+        $clientUses = (int) $this->inBatch($em, fn (EntityManagerInterface $em): int => $this->clientTables?->erase($em->getConnection(), $userId) ?? 0);
 
         $result = new VaultErasureResult($received, $personal, $grantsCreated, $itemTags + $tagLinks, $items, $folders, $tags, $scopeItems, $scopeFolders, $tokens, $clientUses);
         $this->eventDispatcher?->dispatch(new VaultPersonalDataErasedEvent($userId, $result->toArray(), $this->now()), VaultEvents::PERSONAL_DATA_ERASED);

@@ -143,6 +143,7 @@ final class VaultPersonalDataEndToEndTest extends WebTestCase
             'scope_items_anonymised'    => 1,
             'scope_folders_anonymised'  => 1,
             'extension_tokens'          => 1,
+            'client_item_uses'          => 0,
         ], $result->toArray());
         self::assertSame(16, $result->total());
 
