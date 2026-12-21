@@ -93,7 +93,7 @@ The screenshot at the top of this README comes from this demo (fixture data only
 
 ## Tests and coverage
 
-- **PHP: 100%** (10123/10123 statements, 11758/11758 elements of `src/`, PHPUnit unit + integration + kernel E2E suites; only `src/Resources` — Twig, translations, config, built assets — is outside the measure). Gate: `make test-coverage-100` / CI fail below 100%.
+- **PHP: 100%** (10136/10136 statements, 11773/11773 elements of `src/`, PHPUnit unit + integration + kernel E2E suites; only `src/Resources` — Twig, translations, config, built assets — is outside the measure). Gate: `make test-coverage-100` / CI fail below 100%.
 - **TS/JS: 99.79%** lines (493/494; 96.33% branches) over every TypeScript source of `src/Resources/assets/src` and `extension/src` (Vitest + jsdom). Gate: thresholds in `vitest.config.ts` (lines 98%), enforced by `pnpm run test:coverage` locally and in CI.
 - **Python:** N/A (no Python code).
 

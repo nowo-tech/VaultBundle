@@ -128,7 +128,7 @@ coverage-check: test-coverage-100
 
 # REQ-TEST-005: the database group (id mapping: binary collation, indexes, post-filters) against the MySQL 8.4 service
 # of the root docker-compose.yml (profile "db", throwaway database without a password, no host port). CI runs the same
-# group on MySQL 8.4, MariaDB 11.4 and PostgreSQL 16 (job "Databases on …", DBAL 3 and 4).
+# group on MySQL 8.4, MariaDB 11.4 and 11.8 and PostgreSQL 16 (job "Databases on …", DBAL 3 and 4).
 # DB=mysql (default), mariadb or postgres: the server of `make test-with-db` (REQ-RUNTIME-003: run all three).
 DB ?= mysql
 TEST_DATABASE_URL_mysql    = mysql://root@mysql:3306/vault_test?serverVersion=8.4.0&charset=utf8mb4

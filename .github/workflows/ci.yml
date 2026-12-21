@@ -483,6 +483,10 @@ jobs:
           - name: MariaDB 11.4
             image: mariadb:11.4
             url: mysql://root@127.0.0.1:3306/vault_test?serverVersion=11.4.0-MariaDB&charset=utf8mb4
+          # innodb_snapshot_isolation is on there: a wait for a changed row ends with error 1020.
+          - name: MariaDB 11.8
+            image: mariadb:11.8
+            url: mysql://root@127.0.0.1:3306/vault_test?serverVersion=11.8.0-MariaDB&charset=utf8mb4
           - name: PostgreSQL 16
             image: postgres:16
             url: postgresql://postgres@127.0.0.1:5432/vault_test?serverVersion=16&charset=utf8

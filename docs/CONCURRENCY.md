@@ -266,7 +266,8 @@ budgets of the vault.
   tracking pass, the write unit (`VaultWriteUnitKernelTest`, including a unit that leaves the application's pending
   changes pending) and the deferred notifications.
 - CI job **Databases on MySQL 8.4 / MariaDB 11.4 / PostgreSQL 16 - DBAL 3 / 4** (`--fail-on-skipped`) is a required
-  check, with the **Dependency floor** job (lowest nowo-tech/transaction-* versions, demo lock).
+  check, with the **Dependency floor** job (lowest nowo-tech/transaction-* versions, demo lock). The same job runs on
+  MariaDB 11.8 (2.10.0), where `innodb_snapshot_isolation` is on.
 - Locally: `make test-with-db DB=mysql`, `DB=mariadb`, `DB=postgres`.
 
 ## Residual risks
