@@ -102,6 +102,11 @@ final readonly class VaultGrantService
         $resource = $this->loadShareableResource($actor, $resourceType, $resourceId);
         $actorId  = UserIdResolver::getId($actor);
 
+        // 2.10.0: MySQL and MariaDB find an id in other letter case too. A grant with that spelling would give no access.
+        if ($resource->getId() !== $resourceId) {
+            $this->refuse(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, $actorId, $resourceType, $resourceId);
+        }
+
         // 2.9.0: what the rules below compare must be exactly what the database will store.
         if (!self::isStorableGrantee($granteeId)) {
             $this->refuse(VaultGrantRefusedException::GRANTEE_NOT_ALLOWED, $actorId, $resourceType, $resourceId);
