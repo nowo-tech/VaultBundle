@@ -117,7 +117,7 @@ final readonly class VaultFieldRevealer
      * @throws VaultRevealRefusedException also when no field is left
      * @throws VaultDecryptionFailedException
      *
-     * @return HiddenInput<array<string, list<string>|string>> field name => value
+     * @return HiddenInput<non-empty-array<string, list<string>|string>> field name => value
      *
      * @internal
      */
@@ -130,8 +130,7 @@ final readonly class VaultFieldRevealer
             $beforeDecrypt();
         }
         $payload = $this->decrypt($item);
-        /** @var array<string, list<string>|string> $values */
-        $values = [];
+        $values  = [];
         foreach ($fields as $field) {
             $value = self::fieldValue($payload, $field);
             // The websites are a list, also when there are none.

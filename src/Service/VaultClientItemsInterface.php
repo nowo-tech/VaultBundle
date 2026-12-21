@@ -15,6 +15,8 @@ use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultInvalidFieldsException;
 use Nowo\VaultBundle\Exception\VaultItemChangedException;
 use Nowo\VaultBundle\Exception\VaultItemCreateDeniedException;
+use Nowo\VaultBundle\Exception\VaultItemLimitReachedException;
+use Nowo\VaultBundle\Exception\VaultItemLimitUnavailableException;
 use Nowo\VaultBundle\Exception\VaultMoveSharesItemException;
 use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
 use Nowo\VaultBundle\Support\VaultRevealedValue;
@@ -54,6 +56,9 @@ interface VaultClientItemsInterface
      *
      * @throws VaultAccessDeniedException
      * @throws VaultRevealRefusedException
+     * @throws VaultItemLimitReachedException with the client API on: too many different items (2.10.0)
+     * @throws VaultItemLimitUnavailableException with the client API on: the item could not be counted, also inside a
+     *                                            transaction of yours (2.10.0)
      * @throws VaultDecryptionFailedException
      * @throws InvalidArgumentException for another purpose
      */

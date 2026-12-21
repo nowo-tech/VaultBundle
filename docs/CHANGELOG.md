@@ -73,6 +73,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Client API for native clients with a bearer token, version 1, at `/api/vault/v1`: `/me`, `/vaults`, `/items`,
+  `/items/{id}`, `/folders`, `/tags`, `POST /items/{id}/reveal` and `POST /logout`. Off until
+  `client_api.principal_resolver` is set. Your application resolves the token, decides which vaults belong to a context
+  and proves that the person is there; the vault checks everything again for every id. See
+  [USAGE](USAGE.md#client-api-2100), [CONFIGURATION](CONFIGURATION.md#client-api-client_api),
+  [SECURITY](SECURITY.md#client-api-2100) and the [OpenAPI file](openapi/vault-client-v1.yaml).
+- `VaultClientCheckSecret`: makes, hashes and compares the check secret a client needs to open a value.
+- An exact limit of different items one person opens through clients: 20 an hour and 60 a day, over all devices, kept in
+  the database. With the API on it also counts `VaultClientItemsInterface::reveal()`.
+- Events `CLIENT_DENIED`, `CLIENT_LIMIT_REACHED` and `CLIENT_LOGGED_OUT`: ids and codes only.
+- Command `nowo:vault:client-api:purge`, only when the API is on.
+- Personal data: `client_item_uses` in the export, the erasure and `VaultErasureResult`.
+
+### Changed
+
+- `VaultBrowserExtensionAuthEvent` can no longer be serialized, because it holds a password.
+
+### Fixed
+
+- A temporary grant given with an expiry in another time zone than the server's ended early or late, by the difference
+  between the two zones. The expiry is now converted to the server's zone before it is stored and compared. See
+  [UPGRADING](UPGRADING.md#to-2100).
+- A console command or a main request that a listener ran inside a vault write dropped the vault's entity manager, and the
+  write failed. The manager now stays until the write has ended, and the notifications of the write are kept.
+- An item, folder or tag id that is not valid UTF-8 gave a database error on PostgreSQL in the query port and the
+  repositories. It is now answered like an unknown id.
+
+### Security
+
+- The password of a browser extension login is a sensitive parameter everywhere, and no dump of
+  `VaultBrowserExtensionAuthEvent` shows it. It could appear in a stack trace with `zend.exception_ignore_args=Off`.
+
 ## [2.9.0] - 2026-12-21
 
 ### Added

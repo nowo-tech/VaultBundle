@@ -14,6 +14,7 @@ residual risks.
 - [Host options](#host-options)
 - [Retries](#retries)
 - [Item limits](#item-limits)
+- [Items opened through clients](#items-opened-through-clients)
 - [Tests and CI](#tests-and-ci)
 - [Residual risks](#residual-risks)
 
@@ -196,6 +197,22 @@ and is refused.
   committed (only a locking read sees rows committed after the transaction's first plain read). Two first creations
   of an owner both take the gap lock and deadlock instead: one answers 409 `CONFLICT_001` and its retry is counted.
 
+## Items opened through clients
+
+The limit of the client API (2.10.0) is exact on every database. It runs in its own short transaction on the vault's
+connection:
+
+1. `INSERT … ON CONFLICT DO NOTHING` (`INSERT IGNORE` on MySQL and MariaDB) makes the person's lock row, committed on its
+   own, so two first requests cannot fail each other.
+2. The first statement of the transaction is an `UPDATE` of that row. The uses are read only after it, so a request that
+   waited never counts from an old snapshot (`REPEATABLE READ`).
+3. The commit comes before the decryption, the audit and every call to your application.
+
+A transaction that is already open, a lock timeout or any other storage error refuses the reveal (503). Do not call
+`VaultClientItemsInterface::reveal()` inside a transaction: with the API on it throws
+`VaultItemLimitUnavailableException`. The budgets of requests a minute are best effort in the cache, like the other
+budgets of the vault.
+
 ## Tests and CI
 
 - `tests/E2E/VaultConcurrencyDatabaseTest.php` (group `database`): two connections (a second connection of the test,
@@ -223,6 +240,9 @@ and is refused.
 - `tests/Integration/HostPorts/ConcurrentGrantsDatabaseTest.php` (2.9.0, group `database`): a grant that meets the same
   grant, a change or a revoke; a folder grant that meets a running move (the grant waits, or the move is refused); and
   hundreds of grants, revokes and moves that cross in two processes without a deadlock.
+- `tests/Integration/ClientApi/ClientApiLimitDatabaseTest.php` (2.10.0, group `database`): of thirty first requests of a
+  person in thirty processes exactly twenty are counted; a request that waited counts what the other one saved; a lock
+  that never comes refuses.
 - `tests/E2E/VaultUserKitDatabaseTest.php` (2.5.0, group `database`): the vault erasure joins UserKit's transaction; a
   later failing eraser and a lock wait both leave every vault row and no open nesting level, the lock error is
   reported as such, and the retry erases everything.

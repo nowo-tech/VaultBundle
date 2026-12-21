@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Tests\Integration\ClientApi;
 
 use Nowo\VaultBundle\ClientApi\Storage\VaultClientTables;
-use Nowo\VaultBundle\Tests\App\Worker\NoopServicesResetter;
 use Nowo\VaultBundle\Event\VaultEvents;
+use Nowo\VaultBundle\Tests\App\Worker\NoopServicesResetter;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -49,8 +49,8 @@ final class ClientApiWorkerKernelTest extends KernelTestCase
                     self::assertError(500, 'server_error', $this->reveal($name, $items[$name]));
                     $fail = false;
                 })(),
-                4 => self::assertSame('VALUE-' . $name, self::json($this->reveal($name, $items[$name]))['value']),
-                5 => self::assertError(403, 'recent_check_required', $this->reveal($name, $items[$name], secret: $this->proof($other))),
+                4       => self::assertSame('VALUE-' . $name, self::json($this->reveal($name, $items[$name]))['value']),
+                5       => self::assertError(403, 'recent_check_required', $this->reveal($name, $items[$name], secret: $this->proof($other))),
                 default => self::assertSame($name . '@example.com', self::json($this->api($name, 'GET', '/me', null, ['X-Request-Id' => 'request-' . $i]))['user']['name']),
             };
             self::assertNull($this->origins()->current(), 'no origin is left');

@@ -17,11 +17,11 @@ use Nowo\VaultBundle\Tests\Support\ConcurrentWriter;
 require __DIR__ . '/../../vendor/autoload.php';
 
 echo "READY\n";
-$input = json_decode((string) stream_get_contents(STDIN), true, 4, JSON_THROW_ON_ERROR);
+$input = json_decode((string) stream_get_contents(\STDIN), true, 4, \JSON_THROW_ON_ERROR);
 assert(is_array($input));
 
 $configuration = ORMSetup::createAttributeMetadataConfiguration([], true);
-if (PHP_VERSION_ID >= 80400) {
+if (\PHP_VERSION_ID >= 80400) {
     $configuration->enableNativeLazyObjects(true);
 }
 $limiter = new VaultClientItemLimiter(new EntityManager(ConcurrentWriter::connect((string) $input['url']), $configuration), new VaultClientTables(), ['read' => ['hour' => 20, 'day' => 60]]);

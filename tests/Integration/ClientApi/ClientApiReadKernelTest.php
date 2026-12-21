@@ -139,7 +139,7 @@ final class ClientApiReadKernelTest extends KernelTestCase
             }
         }
         self::assertSame(['{"ok":false,"error":"not_found","requestId":"request-1"}'], array_values(array_unique($answers)));
-        self::assertCount(10, $this->eventsNamed(VaultEvents::CLIENT_DENIED), 'one event for each');
+        self::assertCount(8, $this->eventsNamed(VaultEvents::CLIENT_DENIED), 'one event for each; the router refuses bytes that are not text');
 
         $this->items()->moveToTrash($this->ref('alice'), $item);
         self::assertError(404, 'not_found', $this->api('alice', 'GET', '/items/' . $item));
@@ -317,6 +317,8 @@ final class ClientApiReadKernelTest extends KernelTestCase
         self::assertSame([false, false], array_values(array_column($list('dave', 'org-1'), 'can')[0]));
         self::assertSame([], $list('erin', 'org-1'));
         $this->grants()->grant($alice, VaultResourceType::Folder, $scopeChild, GranteeType::User, $this->id('erin'), VaultPermission::Read);
+        self::assertSame([], $list('erin', 'org-1'), 'like on the web, a folder without an item she can see is not listed');
+        $this->items()->createInScope($alice, 'org-1', VaultItemType::Login, 'In child', ['password' => 'REDACTED-TEST'], $scopeChild);
         self::assertSame([['id' => $scopeChild, 'name' => 'Scope child', 'parentId' => null, 'shared' => true, 'can' => ['organise' => false, 'trash' => false]]], $list('erin', 'org-1'), 'the parent she cannot see is not named');
 
         $tagged = $this->scopeItem('alice', 'Tagged');

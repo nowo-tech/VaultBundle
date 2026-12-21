@@ -44,7 +44,7 @@ final class ClientApiPortsPass implements CompilerPassInterface
 
             $class = $definition->getClass();
             // A cache pool has the class of its parent definition here.
-            while ($class === null && $definition instanceof ChildDefinition && $container->has($definition->getParent())) {
+            while ($class === null && $definition instanceof ChildDefinition) {
                 $definition = $container->findDefinition($definition->getParent());
                 $class      = $definition->getClass();
             }

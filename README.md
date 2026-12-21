@@ -86,6 +86,7 @@ The screenshot at the top of this README comes from this demo (fixture data only
 - [GitHub Actions CI requirements](docs/GITHUB_CI.md)
 - [PSR evaluation (REQ-CS-007)](docs/PSR.md)
 - [Browser extension](docs/BROWSER-EXTENSION.md)
+- [Client API](docs/USAGE.md#client-api-2100) for native clients ([OpenAPI](docs/openapi/vault-client-v1.yaml)): read and open items with a bearer token, off by default
 - [Encryption key rotation](docs/ENCRYPTION-KEY-ROTATION.md)
 - [Access control & read-only events](docs/examples/AccessControl.md)
 - [Demo with FrankenPHP](docs/DEMO-FRANKENPHP.md)

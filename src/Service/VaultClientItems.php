@@ -147,7 +147,7 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
      * @throws VaultItemLimitReachedException
      * @throws VaultItemLimitUnavailableException
      *
-     * @return HiddenInput<array<string, list<string>|string>> field name => value
+     * @return HiddenInput<non-empty-array<string, list<string>|string>> field name => value
      *
      * @internal
      */

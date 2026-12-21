@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Tests\Unit\ClientApi;
 
 use LogicException;
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientPrincipalResolverInterface;
 use Nowo\VaultBundle\DependencyInjection\Compiler\ClientApiPortsPass;
 use Nowo\VaultBundle\DependencyInjection\Configuration;
 use Nowo\VaultBundle\Tests\App\ClientApi\ClientApiHost;
-use Nowo\VaultBundle\ClientApi\Contract\VaultClientPrincipalResolverInterface;
+use Nowo\VaultBundle\Tests\Unit\Security\SodiumVaultPayloadCryptographerTestKey;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -27,9 +28,9 @@ final class ClientApiConfigurationTest extends TestCase
     public function everythingIsOffByDefault(): void
     {
         self::assertSame([
-            'principal_resolver' => null, 'context_policy' => null, 'context_header' => 'X-Vault-Context', 'token_revoker' => null, 'recent_check' => null,
+            'principal_resolver'   => null, 'context_policy' => null, 'context_header' => 'X-Vault-Context', 'token_revoker' => null, 'recent_check' => null,
             'recent_check_max_age' => 600, 'reveal' => false, 'item_limits' => ['read' => ['hour' => 20, 'day' => 60]],
-            'budgets' => ['invalid_token' => 60, 'token' => 120, 'cache_pool' => 'cache.app'],
+            'budgets'              => ['invalid_token' => 60, 'token' => 120, 'cache_pool' => 'cache.app'],
         ], $this->process([]));
     }
 
@@ -100,6 +101,6 @@ final class ClientApiConfigurationTest extends TestCase
      */
     private function process(array $clientApi): array
     {
-        return (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\User', 'client_api' => $clientApi]])['client_api'];
+        return (new Processor())->processConfiguration(new Configuration(), [['user_class' => 'App\\User', 'encryption_key' => SodiumVaultPayloadCryptographerTestKey::VALID, 'client_api' => $clientApi]])['client_api'];
     }
 }

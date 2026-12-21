@@ -65,7 +65,7 @@ final readonly class VaultClientApiController
     ) {
     }
 
-    public function me(Request $request): Response
+    public function me(Request $request): JsonResponse
     {
         $session   = $this->guard->forProfile($request);
         $principal = $session->principal;
@@ -91,7 +91,7 @@ final readonly class VaultClientApiController
         ]);
     }
 
-    public function vaults(Request $request): Response
+    public function vaults(Request $request): JsonResponse
     {
         $session = $this->guard->forReading($request, 'vaults');
         VaultClientBody::query($request, []);
@@ -99,7 +99,7 @@ final readonly class VaultClientApiController
         return self::ok(['vaults' => $this->reader->vaults($session)]);
     }
 
-    public function items(Request $request): Response
+    public function items(Request $request): JsonResponse
     {
         $session = $this->guard->forReading($request, 'items');
         $query   = VaultClientBody::query($request, ['vault', 'folder', 'tag', 'type', 'q', 'state', 'page', 'pageSize']);
@@ -128,7 +128,7 @@ final readonly class VaultClientApiController
         return self::ok(['items' => $result['items'], 'page' => $page, 'pageSize' => $size, 'hasMore' => $result['hasMore']]);
     }
 
-    public function item(Request $request, string $id): Response
+    public function item(Request $request, string $id): JsonResponse
     {
         $session = $this->guard->forReading($request, 'item');
         VaultClientBody::query($request, []);
@@ -141,7 +141,7 @@ final readonly class VaultClientApiController
         }
     }
 
-    public function folders(Request $request): Response
+    public function folders(Request $request): JsonResponse
     {
         $session = $this->guard->forReading($request, 'folders');
         $vault   = self::vaultOnly($request);
@@ -152,7 +152,7 @@ final readonly class VaultClientApiController
         }
     }
 
-    public function tags(Request $request): Response
+    public function tags(Request $request): JsonResponse
     {
         $session = $this->guard->forReading($request, 'tags');
         $vault   = self::vaultOnly($request);
@@ -166,7 +166,7 @@ final readonly class VaultClientApiController
     /**
      * One field, or every field that is not secret, of one item.
      */
-    public function reveal(Request $request, string $id): Response
+    public function reveal(Request $request, string $id): JsonResponse
     {
         $session = $this->guard->forReveal($request);
         VaultClientBody::query($request, []);

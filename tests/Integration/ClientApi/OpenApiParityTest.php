@@ -57,7 +57,8 @@ final class OpenApiParityTest extends KernelTestCase
         $source = ['CONFLICT_001', 'CONFLICT_002'];
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 3) . '/src/ClientApi')) as $file) {
             if ($file instanceof SplFileInfo && $file->isFile()) {
-                $text = (string) file_get_contents($file->getPathname());
+                // Log contexts look like error codes too.
+                $text = (string) preg_replace('/^.*logger\?->.*$/m', '', (string) file_get_contents($file->getPathname()));
                 preg_match_all("/(?:\\b[45][0-9]{2}, |(?:invalid|rateLimited)\\((?:[^,()]+, )?|=> |\\\$error = )'([a-z]+(?:_[a-z]+)+|unavailable)'/", $file->getFilename() === 'VaultClientReader.php' || $file->getFilename() === 'VaultClientItemLimiter.php' ? '' : $text, $found);
                 $source = array_merge($source, $found[1]);
             }

@@ -22,14 +22,17 @@ use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpKernel\KernelInterface;
+use Symfony\Component\VarDumper\Cloner\VarCloner;
+use Symfony\Component\VarDumper\Dumper\CliDumper;
 
+use function array_column;
 use function array_diff;
 use function array_keys;
 use function array_map;
 use function array_values;
 use function assert;
 use function in_array;
-use function print_r;
 use function range;
 use function str_repeat;
 use function strtotime;
@@ -70,7 +73,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         foreach (['username', 'nothing', 'attachmentContent', 'attachment'] as $field) {
             self::assertError(404, 'not_found', $this->reveal('alice', $id, $field));
         }
-        self::assertSame(0, $this->changeCount());
+        self::assertSame(1, $this->changeCount(), 'only the creation');
         self::assertSame([], $this->uses());
     }
 
@@ -97,7 +100,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         }
         self::assertError(415, 'unsupported_media_type', $this->api('alice', 'POST', $path, 'field=password', $check + ['Content-Type' => 'application/x-www-form-urlencoded']));
         self::assertError(422, 'unknown_field', $this->api('alice', 'POST', $path . '?field=password', ['field' => 'password', 'purpose' => 'show'], $check));
-        self::assertSame(0, $this->changeCount());
+        self::assertSame(1, $this->changeCount(), 'only the creation');
     }
 
     /**
@@ -130,7 +133,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         self::assertStringNotContainsString('SECRET', (string) $response->getContent());
         if ($open === []) {
             self::assertError(404, 'not_found', $response);
-            self::assertSame(0, $this->changeCount());
+            self::assertSame(1, $this->changeCount(), 'only the creation');
 
             return;
         }
@@ -150,7 +153,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
     public function aVetoTakesOneFieldOutOfTheDetails(): void
     {
         $this->bootApi();
-        $id    = $this->login('alice', 'T');
+        $id     = $this->login('alice', 'T');
         $vetoed = ['username'];
         $this->dispatcher()->addListener(VaultEvents::ITEM_FIELD_REVEAL_CHECK, static function (VaultFieldRevealCheckEvent $event) use (&$vetoed): void {
             if (in_array($event->getField(), $vetoed, true)) {
@@ -164,7 +167,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         self::assertInstanceOf(VaultItemRevealedEvent::class, $audit[0] ?? null);
         self::assertSame(['websites'], $audit[0]->getFields());
 
-        $vetoed   = ['username', 'websites', 'password'];
+        $vetoed = ['username', 'websites', 'password'];
         self::assertError(404, 'not_found', $this->reveal('alice', $id, 'details'));
         self::assertError(404, 'not_found', $this->reveal('alice', $id));
         self::assertCount(1, [...$this->eventsNamed(VaultEvents::ITEM_COPIED), ...$this->eventsNamed(VaultEvents::ITEM_REVEALED)]);
@@ -262,10 +265,10 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         $this->bootApi();
         $id         = $this->login('alice', 'T', ['password' => 'MARKER']);
         $connection = self::hostManager($this->container)->getConnection();
-        $connection->executeStatement('ALTER TABLE vault_client_item_uses RENAME TO away');
+        $connection->executeStatement('DROP TABLE vault_client_item_uses');
         $response = $this->reveal('alice', $id);
         self::assertError(503, 'unavailable', $response);
-        self::assertSame(0, $this->changeCount());
+        self::assertSame(1, $this->changeCount(), 'only the creation');
         self::assertFalse($connection->isTransactionActive());
         $connection->executeStatement('ALTER TABLE away RENAME TO vault_client_item_uses');
         self::json($this->reveal('alice', $id));
@@ -273,11 +276,14 @@ final class ClientApiRevealKernelTest extends KernelTestCase
 
     /**
      * Test plan 7 and 3: at each step an exception, and neither the value nor the token nor the check secret is in what the
-     * client, the log or the events get.
+     * client or the events get.
      */
     #[Test]
     public function aFailureAtAnyStepLeaksNothing(): void
     {
+        $cloner = new VarCloner();
+        $cloner->setMaxItems(5000);
+        $dump = static fn (mixed $events): string => (string) (new CliDumper())->dump($cloner->cloneVar($events), true);
         foreach ([VaultEvents::ITEM_FIELD_REVEAL_CHECK => 500, VaultEvents::ITEM_REVEALED => 503] as $step => $status) {
             $this->bootApi();
             $id = $this->login('alice', 'T', ['password' => 'MARKER-VALUE', 'username' => 'MARKER-NAME']);
@@ -286,7 +292,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
                 $secret   = $this->proof('alice');
                 $response = $this->reveal('alice', $id, $field, secret: $secret);
                 self::assertError($status, $status === 500 ? 'server_error' : 'unavailable', $response);
-                $seen = $response->headers . $response->getContent() . print_r(array_map(static fn (array $entry): string => print_r($entry[1], true), $this->events), true);
+                $seen = $response->headers . $response->getContent() . $dump(array_column($this->events, 1));
                 foreach (['MARKER-VALUE', 'MARKER-NAME', 'MARKER-MESSAGE', $secret, 'token-alice'] as $marker) {
                     self::assertStringNotContainsString($marker, $seen);
                 }
@@ -321,7 +327,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
     {
         $this->bootApi();
         self::json($this->reveal('alice', $this->login('alice', 'T')));
-        assert(self::$kernel !== null);
+        assert(self::$kernel instanceof KernelInterface);
         $command = new CommandTester((new Application(self::$kernel))->find('nowo:vault:client-api:purge'));
         $this->clock()->modify('+86399 seconds');
         $command->execute([]);

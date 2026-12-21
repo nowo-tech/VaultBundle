@@ -9,7 +9,6 @@ use Nowo\VaultBundle\Dto\VaultItemPatch;
 use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Internal\DeferredVaultEventDispatcher;
-use Nowo\VaultBundle\Service\VaultItemCommandsInterface;
 use Nowo\VaultBundle\Tests\App\VariantKernel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -143,7 +142,6 @@ final class WriteUnitNestedWorkKernelTest extends KernelTestCase
     private function write(string $write, string $id, string $token): void
     {
         $commands = $this->items();
-        assert($commands instanceof VaultItemCommandsInterface);
         match ($write) {
             'client patch'   => $this->clientItems()->patch($this->call('alice'), $this->own('alice'), $id, $token, VaultItemPatch::none()->withTitle('After')),
             'client trash'   => $this->clientItems()->moveToTrash($this->call('alice'), $this->own('alice'), $id),
@@ -160,13 +158,11 @@ final class WriteUnitNestedWorkKernelTest extends KernelTestCase
      */
     private function nestIn(string $eventName, string $work): callable
     {
-        $runs    = 0;
-        $running = false;
-        $this->dispatcher()->addListener($eventName, function () use ($work, &$runs, &$running): void {
-            if ($running || $this->connectionLevel() === 0) {
+        $runs = 0;
+        $this->dispatcher()->addListener($eventName, function () use ($work, &$runs): void {
+            if ($this->connectionLevel() === 0) {
                 return;
             }
-            $running = true;
             ++$runs;
             $kernel = self::$kernel;
             assert($kernel instanceof VariantKernel);
@@ -180,7 +176,6 @@ final class WriteUnitNestedWorkKernelTest extends KernelTestCase
                 $application->setAutoExit(false);
                 self::assertSame(0, $application->run(new ArrayInput(['command' => 'about']), new NullOutput()));
             }
-            $running = false;
         }, 1000);
 
         return static function () use (&$runs): int {
