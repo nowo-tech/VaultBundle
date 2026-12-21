@@ -59,7 +59,9 @@ As a client on a bad connection, I send the same call twice and get the same ans
 
 - **FR-CLIENT-001** Origin: `VaultClientOrigin` (channel, token id, context key, request id; validated, ids only) and
   `VaultClientCall` (actor and origin, never null). `Internal\VaultClientOriginStack` holds the origin during a call
-  and is emptied when the call ends, by return or by exception, and at every request, message and command boundary.
+  and each call takes its own off when it ends, by return or by exception. Nothing else empties it, neither a request,
+  message or command boundary nor `kernel.reset`: a console command or a main request that a listener runs inside a
+  call leaves the call its origin (audit ZOF-L3).
   Every event that a client call can cause has `getClientOrigin()`; a test lists the event classes with and without it,
   so a new class needs a decision. A reveal of a client call uses the origin's channel.
 - **FR-CLIENT-002** Changed fields: `ITEM_CHANGED` names the changed payload fields and `title`, `folder`, `tags`,
@@ -69,6 +71,10 @@ As a client on a bad connection, I send the same call twice and get the same ans
 - **FR-CLIENT-004** Client services: `VaultClientItemsInterface`, `VaultClientFoldersInterface` and
   `VaultClientGrantsInterface`. Each method takes a `VaultClientCall` and the expected owner key, compared byte for byte
   with the row. Access is checked before anything else and again on the locked row with the grants as committed.
+  Inside a transaction of the application (nesting level above 1) the grants are read once plainly and once with a
+  shared lock; when the two differ the call throws `TransientStorageFailure` and the application repeats its
+  transaction (audit ZOF-L1). Every write locks a folder before an item, like `VaultItemCommandsInterface::move()` and
+  the edit page (audit ZOF-L5).
 - **FR-CLIENT-005** Two refusals: `VaultAccessDeniedException` for an unknown id, another owner, no View access and a
   trashed row; `VaultActionForbiddenException` only for a person who can see the row (or is a member of the scope, for
   a creation). A person who may not restore a trashed row gets the first one.
@@ -80,19 +86,34 @@ As a client on a bad connection, I send the same call twice and get the same ans
 - **FR-CLIENT-008** Password policy: a login password is checked like in the item form
   (`VaultPasswordPolicyResolverInterface`, `enforceOnSave`). A null policy means no rule.
 - **FR-CLIENT-009** A patch that moves an item into a folder with active grants is refused with
-  `VaultMoveSharesItemException` unless the caller allows it.
+  `VaultMoveSharesItemException` unless the caller allows it. The same for `create()` into such a folder and for
+  `restore()` into a folder that got grants while the item was in the trash (`allowSharedFolder`, audit ZOF-I2).
 - **FR-CLIENT-010** `VaultItemDetailView`: which fields are filled and what the person may do. No value, no file name;
   the attachment size is rounded up to 10,240 bytes.
 - **FR-CLIENT-011** Nothing confidential in a log, an event, an exception or a dump. `VaultRevealedValue` and
-  `VaultItemPatch` hide their content from every dump function.
+  `VaultItemPatch` hide their content from every dump function. Titles, fields, tags and names are
+  `#[SensitiveParameter]`, and the closures of the write units capture an `Internal\HiddenInput`, so a trace or a
+  backtrace holds none of them, also with `zend.exception_ignore_args=Off` (audit ZOF-L2).
+- **FR-CLIENT-012** Ids: a grantee id that is empty, longer than 128 characters, not UTF-8 or holds a control character
+  is refused with `grantee_not_allowed` before any other rule (audit ZOF-L4); an item, folder or grant id that is not
+  UTF-8 is unknown, never a database error (audit ZOF-I4).
 
 ## Success Criteria
 
 - **SC-001**: the test suite of 2.8.0 passes; the changed tests are the ones about the acting user and the event shape.
 - **SC-002**: a test calls the services and finds the origin on every event, and none after the call.
 - **SC-003**: two-connection tests on MySQL, MariaDB and PostgreSQL prove that a grant withdrawn, lowered or expired
-  between the first check and the lock no longer counts.
+  between the first check and the lock no longer counts, also inside a transaction of the application, and that
+  crossed moves do not wait for each other.
 - **SC-004**: new code is 100% covered.
+
+## Open points
+
+- **Grant expiry and time zones** (audit ZOF-I3, since 1.16.0): `expiresAt` is stored by its wall clock, so a date in
+  another zone than the server's ends early or late. To settle before 2.10.0 accepts dates from clients: convert to the
+  server's zone in `grantAs()`.
+- **Scope membership under the lock** (audit ZOF-I7): the per-request memo of scope membership is not read again under
+  the lock; see CONCURRENCY.
 
 ## Non-goals
 

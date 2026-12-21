@@ -465,11 +465,12 @@ Requirements in [`../002-client-groundwork/spec.md`](../002-client-groundwork/sp
 | --- | --- | --- |
 | `ValueObject/VaultClientOrigin.php` | Where a client call comes from, ids only | FR-CLIENT-001 |
 | `ValueObject/VaultClientCall.php` | Actor and origin of one call | FR-CLIENT-001 |
-| `Internal/VaultClientOriginStack.php` | Origin of the running call, emptied at its end | FR-CLIENT-001 |
+| `Internal/VaultClientOriginStack.php` | Origin of the running call, taken off by the call itself | FR-CLIENT-001 |
+| `Internal/HiddenInput.php` | Titles, fields and tags captured by a write unit, hidden from traces | FR-CLIENT-011 |
 | `Dto/VaultItemPatch.php` | What a patch changes, hidden from dumps | FR-CLIENT-006, FR-CLIENT-011 |
 | `Exception/VaultActionForbiddenException.php` | Visible but not allowed | FR-CLIENT-005 |
 | `Exception/VaultInvalidFieldsException.php` | Field names and codes, no value | FR-CLIENT-007 |
-| `Exception/VaultMoveSharesItemException.php` | A move that would share the item | FR-CLIENT-009 |
+| `Exception/VaultMoveSharesItemException.php` | A move, creation or restore that would share the item | FR-CLIENT-009 |
 | `Support/VaultPasswordRules.php` | Password rules shared by the item form and the client services | FR-CLIENT-008 |
 | `View/VaultItemDetailView.php` | Filled fields and rights of one item | FR-CLIENT-010 |
 | `Internal/VaultClientInput.php` | Checks of the values a client sends | FR-CLIENT-007 |
@@ -515,7 +516,7 @@ Requirements in [`../002-client-groundwork/spec.md`](../002-client-groundwork/sp
 | Private entity manager, XML mapping and conditional mapping (1.18-1.19) | 20 | 20 |
 | Forms and views (REQ-TWIG-005 / REQ-UI-003) | 5 | 5 |
 | Scope route mounting and list toolbar (2.7.0) | 6 | 6 |
-| Client groundwork (2.9.0) | 17 | 17 |
-| **Total production sources** | **318** | **318** |
+| Client groundwork (2.9.0) | 18 | 18 |
+| **Total production sources** | **319** | **319** |
 
-Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 318 (2026-12-21, 2.9.0).
+Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 319 (2026-12-21, 2.9.0, audit ZOF fixes).
