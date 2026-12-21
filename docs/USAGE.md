@@ -766,6 +766,7 @@ For a host application that offers its vault to an API client (a desktop or mobi
 bundle adds no route, and your application authenticates the client and limits its calls.
 
 ```php
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\VaultBundle\Dto\VaultItemPatch;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultActionForbiddenException;
@@ -792,6 +793,7 @@ try {
 } catch (VaultItemChangedException) {       // saved by somebody else meanwhile: read it again
 } catch (VaultMoveSharesItemException) {    // ask the person, then call again with allowSharedFolder: true
 } catch (VaultInvalidFieldsException $e) {  // $e->getFields(): ['password' => ['min_length']]
+} catch (TransientStorageFailure) {         // nothing saved: call once more, then answer 409 or 503 (Retry-After)
 }
 ```
 
@@ -806,16 +808,31 @@ try {
 - **`patch()`** changes only what you set, all of it or nothing. Null clears a field; an empty string or list is refused
   (`empty`). Title and fields need Edit; folder and tags need the organiser right. An attachment cannot be sent and stays
   as it is. Nothing changed: no event. One `updated` event otherwise, plus `moved` for a new folder.
-- **Moving into a shared folder** shares the item with the people of that folder, so `patch()` refuses it while the
-  folder has active grants. Pass `allowSharedFolder: true` after the person agreed.
+- **Into a shared folder.** An item in a folder is shared with the people of that folder, so `patch()` (a move),
+  `create()` (in a folder) and `restore()` (into the folder the item was in, which may have got grants while the item
+  was in the trash) refuse a folder with active grants with `VaultMoveSharesItemException`. Pass
+  `allowSharedFolder: true` after the person agreed.
 - **Password policy.** A login password is checked like in the item form: the policy of the owner, when it has
   `enforceOnSave`. No policy, no rule.
 - **Trash and restore** of items and folders can be repeated: the second call gives the same answer and no event. The
   same grant twice answers `unchanged` and sends no event.
-- Call the services **outside** a transaction of yours. On MySQL and MariaDB (`REPEATABLE READ`) a transaction that
-  already read something does not see a grant that was given or withdrawn after that read.
+- **Retry.** Every write may throw `TransientStorageFailure`: another call held the same rows (two moves that cross,
+  a lock wait that timed out), or a grant changed while the call waited inside a transaction of yours. Nothing was
+  saved and no event was sent. Call once more; if it fails again, answer 409 or 503 with `Retry-After`.
+- **Inside a transaction of yours** the services work and commit with it. On MySQL and MariaDB (`REPEATABLE READ`) that
+  transaction may not see a grant given or withdrawn while the call waited, even if it has only begun: the call's own
+  first check fixes what it sees. The vault then reads the grants once more with a shared lock and, when they differ,
+  throws `TransientStorageFailure`. Roll back and repeat your whole transaction, not only the call. PostgreSQL at its
+  default level (`READ COMMITTED`) and calls outside a transaction see the change and answer with the refusal itself.
 - **Folders and grants.** `VaultClientFoldersInterface` creates, renames, trashes and restores folders;
   `VaultClientGrantsInterface` lists, grants and revokes on **items** only.
+- **Ids.** A grantee id must be 1 to 128 characters of valid UTF-8 without a control character; any other is refused
+  with `grantee_not_allowed` before your `GRANT_POLICY_CHECK` listener is asked (also in `grantAs()` and on the share
+  page). An item, folder or grant id that is not UTF-8 is answered like an unknown one.
+- **Traces.** Titles, fields, tags and folder names are `#[\SensitiveParameter]` and never captured by a closure, so a
+  stack trace or a backtrace taken by your listener holds none of them. Keep `zend.exception_ignore_args=On` in
+  production anyway. An own `VaultPayloadCryptographerInterface` must repeat the attribute on `encrypt()`: PHP does not
+  inherit it.
 - As with the 2.1 ports, the role checks of the vault pages are yours to apply.
 
 The 2.1 command ports keep their signature and behaviour: `update()` replaces the whole payload and applies no password
