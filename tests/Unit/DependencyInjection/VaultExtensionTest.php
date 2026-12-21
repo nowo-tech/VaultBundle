@@ -6,6 +6,8 @@ namespace Nowo\VaultBundle\Tests\Unit\DependencyInjection;
 
 use LogicException;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
+use Nowo\VaultBundle\Bridge\UserKit\VaultUserKitEraser;
+use Nowo\VaultBundle\Bridge\UserKit\VaultUserKitExportProvider;
 use Nowo\VaultBundle\BrowserExtension\DefaultVaultBrowserExtensionAuthenticator;
 use Nowo\VaultBundle\BrowserExtension\VaultBrowserExtensionAuthenticatorInterface;
 use Nowo\VaultBundle\Config\VaultRuntimeConfigWriter;
@@ -98,6 +100,16 @@ final class VaultExtensionTest extends TestCase
         ]], $custom);
         self::assertSame(25, $custom->getParameter('nowo_vault.pagination.per_page'));
         self::assertSame(10, $custom->getParameter('nowo_vault.browser_extension.max_login_items'));
+    }
+
+    public function testTheUserKitServicesCanBeSwitchedOff(): void
+    {
+        $container = $this->container(['SecurityBundle' => SecurityBundle::class]);
+        (new VaultExtension())->load([self::BASE_CONFIG + ['personal_data' => ['user_kit' => false]]], $container);
+
+        self::assertFalse($container->hasDefinition(VaultUserKitEraser::class));
+        self::assertFalse($container->hasDefinition(VaultUserKitExportProvider::class));
+        self::assertTrue($container->hasDefinition(VaultPersonalDataEraser::class));
     }
 
     public function testConflictAnswerWriteUnitAndDeferredDispatcherAreWired(): void
