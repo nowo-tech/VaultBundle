@@ -173,6 +173,28 @@ final class VaultConcurrencyDatabaseTest extends WebTestCase
         self::assertSame(['Bank', 'REDACTED-FIRST'], $this->stored($id));
     }
 
+    /**
+     * 2.9.0: the edit page locks the folder it moves the item to before the item, as every other move does. A save that
+     * waits for the folder holds nothing the other connection asks for.
+     */
+    #[Test]
+    #[DataProvider('modes')]
+    public function aSaveThatMovesTheItemWaitsForTheFolderWithoutHoldingTheItem(string $mode): void
+    {
+        $this->boot($mode);
+        $folder = $this->service(VaultFolderService::class)->create('Work', $this->alice)->getId();
+        $id     = $this->item('Bank', 'REDACTED-FIRST');
+        $page   = $this->client->request('GET', '/tools/vault/items/' . $id . '/edit');
+
+        $writer = ConcurrentWriter::start($this->url, [['UPDATE vault_folders SET name = ? WHERE id = ?', ['Held', $folder]]], 1.5, [['UPDATE vault_items SET updated_at = updated_at WHERE id = ?', [$id]]]);
+        $this->client->submit($this->itemForm($page, ['vault_item_form[title]' => 'Bank (moved)', 'vault_item_form[folder]' => $folder]));
+
+        self::assertSame(0, $writer->finish(), 'the other connection got both rows and committed');
+        self::assertResponseRedirects();
+        self::assertSame(['Bank (moved)', 'REDACTED-FIRST'], $this->stored($id));
+        self::assertSame($folder, $this->connection()->fetchOne('SELECT folder_id FROM vault_items WHERE id = ?', [$id]));
+    }
+
     #[Test]
     #[DataProvider('modes')]
     public function aFolderTrashThatMeetsALockLeavesEveryItemInTheFolder(string $mode): void

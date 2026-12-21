@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 /*
  * Second writer of the REQ-RUNTIME-003 race tests ({@see Nowo\VaultBundle\Tests\Support\ConcurrentWriter::start()}).
- * Reads {"url", "statements": [[sql, params], ...], "commit_after": seconds} on stdin, runs the statements in one
- * transaction with a 10 s lock timeout, prints READY, waits, commits. Exit 0 once committed.
+ * Reads {"url", "statements": [[sql, params], ...], "commit_after": seconds, "then": [...]} on stdin, runs the
+ * statements in one transaction with a 10 s lock timeout, prints READY, waits, runs the "then" statements, commits. Exit 0 once committed.
  */
 
 use Nowo\VaultBundle\Tests\Support\ConcurrentWriter;
@@ -22,5 +22,8 @@ foreach ($input['statements'] as [$sql, $params]) {
 fwrite(\STDOUT, "READY\n");
 fflush(\STDOUT);
 usleep((int) ($input['commit_after'] * 1000000));
+foreach ($input['then'] as [$sql, $params]) {
+    $connection->executeStatement($sql, $params);
+}
 $connection->commit();
 exit(0);

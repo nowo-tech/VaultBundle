@@ -69,8 +69,10 @@ final class ConcurrentWriter
      * Starts the writer process; returns once its statements ran (their locks are held) and it waits $commitAfter seconds.
      *
      * @param list<array{0: string, 1: list<mixed>}> $statements SQL and positional parameters
+     * @param list<array{0: string, 1: list<mixed>}> $then run after the wait, right before the commit: a writer that
+     *                                                     holds one row and then asks for another one
      */
-    public static function start(string $url, array $statements, float $commitAfter): self
+    public static function start(string $url, array $statements, float $commitAfter, array $then = []): self
     {
         $writer          = new self();
         $writer->process = proc_open([PHP_BINARY, __DIR__ . '/../Support/concurrent-writer.php'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $writer->pipes);
@@ -78,7 +80,7 @@ final class ConcurrentWriter
             throw new RuntimeException('Cannot start the concurrent writer.');
         }
 
-        fwrite($writer->pipes[0], json_encode(['url' => $url, 'statements' => $statements, 'commit_after' => $commitAfter], JSON_THROW_ON_ERROR));
+        fwrite($writer->pipes[0], json_encode(['url' => $url, 'statements' => $statements, 'commit_after' => $commitAfter, 'then' => $then], JSON_THROW_ON_ERROR));
         fclose($writer->pipes[0]);
 
         $read   = [$writer->pipes[1]];

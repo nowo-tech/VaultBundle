@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Integration\HostPorts;
 
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\VaultBundle\Dto\VaultItemPatch;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultItemType;
@@ -112,6 +114,128 @@ final class ConcurrentClientCallsDatabaseTest extends KernelTestCase
         $now = $this->query()->findById($item->id);
         self::assertSame(['Held', false], [$now?->title, $now?->isTrashed()]);
         self::assertCount($how === 'deleted' ? 1 : 2, $this->clientGrants()->listForItem($this->call('alice'), $own, $item->id), 'no grant written or revoked');
+    }
+
+    /**
+     * The same inside a transaction of the application that has only begun. On MySQL and MariaDB the call's own first
+     * check fixes what that transaction sees, so the vault cannot decide in it: the application repeats it.
+     */
+    #[Test]
+    #[DataProvider('withdrawals')]
+    public function aGrantWithdrawnWhileACallInAHostTransactionWaitsNoLongerCounts(string $method, string $how): void
+    {
+        $alice = $this->ref('alice');
+        $own   = $this->own('alice');
+        $item  = $this->items()->create($alice, VaultItemType::Login, 'T', self::PAYLOAD);
+        $grant = $this->grants()->grant($alice, VaultResourceType::Item, $item->id, GranteeType::User, $this->id('bob'), VaultPermission::Admin);
+        $other = $this->grants()->grant($alice, VaultResourceType::Item, $item->id, GranteeType::User, $this->id('erin'), VaultPermission::Read);
+        $bob   = $this->call('bob');
+        $call  = fn (): mixed => match ($method) {
+            'patch'  => $this->clientItems()->patch($bob, $own, $item->id, $item->editToken, VaultItemPatch::none()->withTitle('Lost')),
+            'trash'  => $this->clientItems()->moveToTrash($bob, $own, $item->id),
+            'revoke' => $this->clientGrants()->revoke($bob, $own, $other->id),
+            default  => $this->clientGrants()->grantItem($bob, $own, $item->id, GranteeType::User, $this->id('carol'), VaultPermission::Read),
+        };
+        $refusal = $how === 'lowered' ? VaultActionForbiddenException::class : VaultAccessDeniedException::class;
+        $host    = self::hostManager($this->container)->getConnection();
+
+        $host->beginTransaction();
+        $this->whileHeld([
+            ['UPDATE vault_items SET title = ? WHERE id = ?', ['Held', $item->id]],
+            match ($how) {
+                'deleted' => ['DELETE FROM vault_grants WHERE id = ?', [$grant->id]],
+                'lowered' => ['UPDATE vault_grants SET permission = ? WHERE id = ?', ['read', $grant->id]],
+                default   => ['UPDATE vault_grants SET expires_at = ? WHERE id = ?', ['2020-01-01 00:00:00', $grant->id]],
+            },
+        ], $host->getDatabasePlatform() instanceof PostgreSQLPlatform ? $refusal : TransientStorageFailure::class, $call);
+        $host->rollBack();
+
+        // Repeated in a new transaction, the answer is the real one.
+        $host->beginTransaction();
+        $this->assertThrows($refusal, $call);
+        $host->rollBack();
+        $now = $this->query()->findById($item->id);
+        self::assertSame(['Held', false], [$now?->title, $now?->isTrashed()]);
+        self::assertCount($how === 'deleted' ? 1 : 2, $this->clientGrants()->listForItem($this->call('alice'), $own, $item->id), 'no grant written or revoked');
+    }
+
+    #[Test]
+    public function aCallInAHostTransactionWorksAndCommitsWithIt(): void
+    {
+        $alice = $this->ref('alice');
+        $own   = $this->own('alice');
+        $item  = $this->items()->create($alice, VaultItemType::Login, 'T', self::PAYLOAD);
+        $this->grants()->grant($alice, VaultResourceType::Item, $item->id, GranteeType::User, $this->id('bob'), VaultPermission::Admin);
+        $host = self::hostManager($this->container)->getConnection();
+
+        foreach (['Rolled back', 'Committed'] as $title) {
+            $host->beginTransaction();
+            self::assertSame($title, $this->clientItems()->patch($this->call('bob'), $own, $item->id, $item->editToken, VaultItemPatch::none()->withTitle($title))->title);
+            $this->clientGrants()->grantItem($this->call('bob'), $own, $item->id, GranteeType::User, $this->id('carol'), VaultPermission::Read);
+            // The transaction's own change of the grants is no reason to refuse the next call in it.
+            self::assertCount(2, $this->clientGrants()->listForItem($this->call('bob'), $own, $item->id));
+            self::assertTrue($this->clientItems()->moveToTrash($this->call('bob'), $own, $item->id)->isTrashed());
+            $title === 'Committed' ? $host->commit() : $host->rollBack();
+        }
+
+        $now = $this->stored($item->id);
+        self::assertSame(['Committed', true], [$now->getTitle(), $now->isDeleted()]);
+    }
+
+    #[Test]
+    public function aFolderSharedWhileAMoveInAHostTransactionWaitsIsNoticed(): void
+    {
+        $alice  = $this->ref('alice');
+        $folder = $this->folders()->create($alice, 'F');
+        $item   = $this->items()->create($alice, VaultItemType::Login, 'T', self::PAYLOAD);
+        $grant  = $this->grants()->grant($alice, VaultResourceType::Folder, $folder->id, GranteeType::User, $this->id('bob'), VaultPermission::Read);
+        $this->sql('UPDATE vault_grants SET expires_at = ? WHERE id = ?', ['2020-01-01 00:00:00', $grant->id]);
+        $host = self::hostManager($this->container)->getConnection();
+
+        $host->beginTransaction();
+        // The application has read something before the call.
+        $host->fetchOne('SELECT COUNT(*) FROM vault_grants');
+        $this->whileHeld([
+            ['UPDATE vault_folders SET name = ? WHERE id = ?', ['Held', $folder->id]],
+            ['UPDATE vault_grants SET expires_at = NULL WHERE id = ?', [$grant->id]],
+        ], $host->getDatabasePlatform() instanceof PostgreSQLPlatform ? VaultMoveSharesItemException::class : TransientStorageFailure::class, fn (): VaultItemView => $this->clientItems()->patch($this->call('alice'), $this->own('alice'), $item->id, $item->editToken, VaultItemPatch::none()->withFolder($folder->id)));
+        $host->rollBack();
+        self::assertNull($this->query()->findById($item->id)?->folderId);
+    }
+
+    /**
+     * One lock order (folder, then item): a move that waits for the folder holds nothing the other connection asks for.
+     *
+     * @return iterable<string, array{0: string}>
+     */
+    public static function moves(): iterable
+    {
+        yield 'client patch' => ['patch'];
+        yield 'client restore' => ['restore'];
+        yield 'command move' => ['move'];
+    }
+
+    #[Test]
+    #[DataProvider('moves')]
+    public function crossedMovesDoNotWaitForEachOther(string $method): void
+    {
+        $alice  = $this->ref('alice');
+        $own    = $this->own('alice');
+        $folder = $this->folders()->create($alice, 'F');
+        $item   = $this->items()->create($alice, VaultItemType::Login, 'T', self::PAYLOAD, $method === 'restore' ? $folder->id : null);
+        if ($method === 'restore') {
+            $this->items()->moveToTrash($alice, $item->id);
+        }
+
+        // The other connection has the folder and then asks for the item.
+        $writer = ConcurrentWriter::start($this->url, [['UPDATE vault_folders SET name = ? WHERE id = ?', ['Held', $folder->id]]], self::HOLD, [['UPDATE vault_items SET updated_at = updated_at WHERE id = ?', [$item->id]]]);
+        $view   = match ($method) {
+            'patch'   => $this->clientItems()->patch($this->call('alice'), $own, $item->id, $item->editToken, VaultItemPatch::none()->withFolder($folder->id)),
+            'restore' => $this->clientItems()->restore($this->call('alice'), $own, $item->id),
+            default   => $this->items()->move($alice, $item->id, $folder->id),
+        };
+        self::assertSame(0, $writer->finish(), 'the other connection got both rows and committed');
+        self::assertSame([$folder->id, false], [$view->folderId, $view->isTrashed()]);
     }
 
     #[Test]
