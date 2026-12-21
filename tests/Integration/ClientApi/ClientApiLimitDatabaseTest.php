@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Tests\Integration\ClientApi;
 
 use Nowo\VaultBundle\ClientApi\Storage\VaultClientTables;
+use Nowo\VaultBundle\Service\VaultPersonalDataEraser;
 use Nowo\VaultBundle\Tests\Support\ConcurrentWriter;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -117,5 +118,28 @@ final class ClientApiLimitDatabaseTest extends KernelTestCase
         $other->close();
         self::assertFalse($connection->isTransactionActive());
         self::json($this->reveal('alice', $id));
+    }
+
+    /**
+     * Audit ZOK-L4: an erasure waits for the request that is counting and then takes what that request saved too.
+     */
+    #[Test]
+    public function anErasureTakesTheUseThatIsBeingSaved(): void
+    {
+        $id = $this->login('alice', 'T');
+        self::json($this->reveal('alice', $id));
+        $person = VaultClientTables::personKey($this->id('alice'));
+        $writer = ConcurrentWriter::start($this->url, [
+            ['UPDATE vault_client_limit_locks SET version = version + 1 WHERE person_key = ?', [$person]],
+            ['INSERT INTO vault_client_item_uses (person_key, kind, item_id, used_at) VALUES (?, ?, ?, ?)', [$person, 'read', 'being-saved', $this->clock()->now()->getTimestamp()]],
+        ], 1.0);
+        $eraser = $this->container->get('test.personal_data_eraser');
+        self::assertInstanceOf(VaultPersonalDataEraser::class, $eraser);
+        self::assertSame(2, $eraser->erase($this->id('alice'))->clientItemUses);
+        self::assertSame(0, $writer->finish());
+        $connection = self::hostManager($this->container)->getConnection();
+        foreach (['vault_client_item_uses', 'vault_client_limit_locks'] as $table) {
+            self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM ' . $table . ' WHERE person_key = ?', [$person]), $table);
+        }
     }
 }

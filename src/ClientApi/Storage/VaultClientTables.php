@@ -102,6 +102,9 @@ final readonly class VaultClientTables
 
     /**
      * Deletes everything stored about a person; returns the number of uses. It joins an open transaction.
+     *
+     * The lock row goes first: a request that is counting holds it, so this waits and then sees what that request saved.
+     * The other way round the new use would stay, and the two could deadlock.
      */
     public function erase(Connection $connection, string $userId): int
     {
@@ -110,10 +113,9 @@ final readonly class VaultClientTables
         }
 
         $person = self::personKey($userId);
-        $uses   = (int) $connection->executeStatement('DELETE FROM ' . $this->uses . ' WHERE person_key = ?', [$person]);
         $connection->executeStatement('DELETE FROM ' . $this->locks . ' WHERE person_key = ?', [$person]);
 
-        return $uses;
+        return (int) $connection->executeStatement('DELETE FROM ' . $this->uses . ' WHERE person_key = ?', [$person]);
     }
 
     /**
