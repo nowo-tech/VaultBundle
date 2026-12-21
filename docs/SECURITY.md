@@ -13,6 +13,7 @@
 - [Personal data and decrypted export (1.16.0)](#personal-data-and-decrypted-export-1160)
 - [Catalogue leakage](#catalogue-leakage)
 - [Item limits and extension tokens (2.5.0)](#item-limits-and-extension-tokens-250)
+- [Client services (2.9.0)](#client-services-290)
 - [Logging](#logging)
 - [Accepted residuals (REQ-SEC-004)](#accepted-residuals-req-sec-004)
 - [Release checklist (12.4.1)](#release-checklist-1241)
@@ -93,7 +94,7 @@ Accepted residuals added in 1.16.0: **R1** the in-flight request at revoke time;
 | Field probing, or a field a read-only grantee should not see | Per-type allow-list (`reveal.revealable_fields`, default the secret fields; anything else 404 like an inaccessible item) and the `ITEM_FIELD_REVEAL_CHECK` veto |
 | Cross-site POST, `<img>` or link prefetch triggers reveals | POST only, per-item CSRF token in a header, no GET route; no CORS on these routes |
 | A compromised session dumps every secret | `security.secret_access_rate_limit` plus `reveal.rate_limit` (per minute, per hour, per item and field), `REVEAL_THROTTLED`, an audit event per reveal |
-| Values in logs, events, exceptions, the profiler, flashes or caches | Events carry no value (reflection test); `VaultRevealedValue` dumps `***` and refuses serialization; `VaultDecryptionFailedException` has a generic message and no previous exception; `#[\SensitiveParameter]`; the profiler is disabled on these routes; `no-store` |
+| Values in logs, events, exceptions, the profiler, flashes or caches | Events carry no value (reflection test); `VaultRevealedValue` never shows its value in a dump (`VarDumper` and `var_export()` since 2.9.0) and refuses serialization; `VaultDecryptionFailedException` has a generic message and no previous exception; `#[\SensitiveParameter]`; the profiler is disabled on these routes; `no-store` |
 | The value stays in the DOM or the back/forward cache | Auto-hide, wipe on `pagehide` / hidden tab / dialog close, Copy without the DOM, `no-store` |
 | Copy leaves the value in the system clipboard (SEC-004 FQ-I11) | Accepted: the bundle never reads or clears the clipboard (the Clipboard API cannot tell whether the user copied something else since, and clearing it would discard that). Users clear it themselves; hosts with OS clipboard history should tell users so |
 | A host veto (`ITEM_FIELD_REVEAL_CHECK`) is bypassed through the extension `/logins` (SEC-004 FQ-L2) | `/logins` dispatches the same check for `password` (channel `extension`, purpose `autofill`); a vetoed password is sent empty and left out of the audit event's field list |
@@ -177,6 +178,31 @@ Accepted residual **R5**: catalogue metadata is disclosed to scope members, by d
 | A user lists or revokes another user's extension tokens | The token port reads the user's tokens with an exact owner check (PHP `===` after the query) and deletes only those ids; another user's id, an unknown id and an id already gone all answer `false` |
 | Token secrets leave through the port or its event | Views and `EXTENSION_TOKEN_REVOKED` hold ids and dates only; the hash is never selected |
 
+
+## Client services (2.9.0)
+
+PHP services for a host application that offers its vault to API clients. The bundle has no route for them:
+authenticating the client, its token and its rate limits are the host's work.
+
+| Threat | Control |
+| --- | --- |
+| A listener decides with the context open in a web page, not with the client's | Every event of a client call carries its `VaultClientOrigin`; the call cannot be built without one |
+| The origin of one request reaches the next (worker mode) | Each call removes its own origin when it ends, also after an exception, so the stack is empty when no call runs |
+| A command or main request run inside a call changes its origin (a wrong channel in the audit, a veto fooled) | Nothing but the end of a call empties the stack: no boundary and no `kernel.reset` (2.9.0, audit ZOF-L3) |
+| A token in an audit log | The origin has the **id** of the token. Never put the token itself in it |
+| A client acts on a row of another vault | The expected owner key is compared byte for byte with the row, before and after the lock |
+| A client learns that an item exists | One answer (`VaultAccessDeniedException`) for an unknown id, another owner, no View access and a trashed item. `VaultActionForbiddenException` only for a person who can see the row, or who is a member of the scope when creating |
+| A grant is withdrawn while the call waits for the row | The grants are read again and every check runs again under the lock. Inside a transaction of the application, where MySQL and MariaDB may answer from an older snapshot, they are also read with a shared lock; when the two differ the call throws `TransientStorageFailure` (audit ZOF-L1) |
+| A move shares an item without anybody noticing | `patch()`, `create()` and `restore()` refuse a folder with active grants unless the caller allows it |
+| A grantee id the policy sees in one form and the database stores in another (a NUL byte on PostgreSQL) | Empty, over 128 characters, not UTF-8 or a control character: `grantee_not_allowed` before any other rule, also in `grantAs()` and on the share page (audit ZOF-L4) |
+| A client overwrites what it did not see | Omitted fields stay, an empty value is refused, the edit token must match |
+| Values in errors, events or dumps | Field names and codes only; `VaultItemPatch` hides its content from dumps and cannot be serialized |
+| Values in a stack trace (`zend.exception_ignore_args=Off`) or a listener's backtrace | Titles, fields, tags and names are `#[\SensitiveParameter]`; the write units' closures capture an `Internal\HiddenInput` that hides them; a test throws from every event listener (audit ZOF-L2). Field values never appear. Titles, tag names and folder names still appear inside the stored rows (item, tag and folder entities) that Doctrine and the event frames carry |
+| A file recognised by its exact size | The size is rounded up to 10,240 bytes; the file name is not in the view |
+
+Rule for your listeners. Client routes always pass an origin; the kit's client code cannot call a command without one,
+and a test proves it for each event. A host listener that finds no origin uses the web page's context only if there is a
+signed-in web session, and refuses otherwise.
 
 ## Logging
 

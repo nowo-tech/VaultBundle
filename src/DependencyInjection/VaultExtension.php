@@ -43,6 +43,7 @@ use Nowo\VaultBundle\Integration\PasswordStrengthIntegration;
 use Nowo\VaultBundle\Integration\TagInputIntegration;
 use Nowo\VaultBundle\Internal\DeferredVaultEventBoundaryListener;
 use Nowo\VaultBundle\Internal\DeferredVaultEventDispatcher;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\DoctrineOrmVaultExtensionTokenRepository;
 use Nowo\VaultBundle\Repository\DoctrineOrmVaultFolderRepository;
 use Nowo\VaultBundle\Repository\DoctrineOrmVaultGrantRepository;
@@ -73,6 +74,12 @@ use Nowo\VaultBundle\Security\VaultSecretAccessRateLimiter;
 use Nowo\VaultBundle\Service\VaultAccessCheckInterface;
 use Nowo\VaultBundle\Service\VaultAccessGuard;
 use Nowo\VaultBundle\Service\VaultCatalogue;
+use Nowo\VaultBundle\Service\VaultClientFolders;
+use Nowo\VaultBundle\Service\VaultClientFoldersInterface;
+use Nowo\VaultBundle\Service\VaultClientGrants;
+use Nowo\VaultBundle\Service\VaultClientGrantsInterface;
+use Nowo\VaultBundle\Service\VaultClientItems;
+use Nowo\VaultBundle\Service\VaultClientItemsInterface;
 use Nowo\VaultBundle\Service\VaultExtensionTokenCommands;
 use Nowo\VaultBundle\Service\VaultFolderCommands;
 use Nowo\VaultBundle\Service\VaultFolderCommandsInterface;
@@ -475,6 +482,7 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             ->setArgument('$clock', new Reference(ClockInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$scopesEnabled', $scopesEnabled)
             ->setArgument('$maxCandidates', $searchKit['max_candidates'])
+            ->setArgument('$origins', new Reference(VaultClientOriginStack::class))
             ->addTag(self::SEARCH_KIT_DEFINITION_TAG, ['priority' => $searchKit['priority']]));
     }
 
@@ -538,6 +546,9 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $container->setDefinition(RequestScopedScopeAccessCache::class, (new Definition(RequestScopedScopeAccessCache::class))
             ->setArgument('$resolver', new Reference(VaultPortsPass::GATE_PREFIX . 'scope_access'))
             ->addTag('kernel.reset', ['method' => 'reset']));
+        // 2.9.0: the origin of the running client call, read by the services that build events. No boundary and no
+        // kernel.reset empties it: every call takes its own origin off again, and a nested one must not lose the outer.
+        $container->setDefinition(VaultClientOriginStack::class, new Definition(VaultClientOriginStack::class));
         // 1.17.1 (REQ-RUNTIME-002): kernel.reset alone is not enough with FRANKENPHP_RESET_KERNEL=false; the bundle
         // clears the memo itself at the main request, terminate, console and Messenger worker boundaries.
         $container->setDefinition(VaultRequestBoundaryListener::class, (new Definition(VaultRequestBoundaryListener::class))
@@ -740,6 +751,10 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             VaultFolderCommands::class  => VaultFolderCommandsInterface::class,
             VaultGrantCommands::class   => VaultGrantCommandsInterface::class,
             VaultTagCommands::class     => VaultTagCommandsInterface::class,
+            // 2.9.0: the client services (an origin and the expected owner key on every call).
+            VaultClientItems::class   => VaultClientItemsInterface::class,
+            VaultClientFolders::class => VaultClientFoldersInterface::class,
+            VaultClientGrants::class  => VaultClientGrantsInterface::class,
         ] as $class => $interface) {
             $definition = $container->getDefinition($class);
             if ($class !== VaultTagCommands::class) {

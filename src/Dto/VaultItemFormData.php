@@ -8,6 +8,7 @@ use Nowo\VaultBundle\Entity\VaultFolder;
 use Nowo\VaultBundle\Enum\VaultItemType;
 
 use function array_filter;
+use function array_keys;
 use function array_values;
 use function in_array;
 use function is_array;
@@ -85,6 +86,17 @@ final class VaultItemFormData
             VaultItemType::Passport,
             VaultItemType::Document => ['documentNumber', 'note'],
         };
+    }
+
+    /**
+     * Every payload key of an item type, in the order of {@see toPayload()} (2.9.0). The attachment of a document is not
+     * in the list: it is no field.
+     *
+     * @return list<string>
+     */
+    public static function payloadFields(VaultItemType $type): array
+    {
+        return array_keys((new self($type))->toPayload());
     }
 
     /**

@@ -24,6 +24,7 @@ use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultFolderAccessCheckEvent;
 use Nowo\VaultBundle\Event\VaultSearchScopesEvent;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultAccessCheckerGate;
 use Nowo\VaultBundle\Port\VaultTeamMembershipGate;
 use Nowo\VaultBundle\Repository\ResolvesEntityManagerTrait;
@@ -112,6 +113,7 @@ final class VaultItemSearchDefinition extends EntitySearchDefinition
         private readonly ?ClockInterface $clock = null,
         private readonly bool $scopesEnabled = false,
         private readonly int $maxCandidates = self::DEFAULT_MAX_CANDIDATES,
+        private readonly ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -303,7 +305,7 @@ final class VaultItemSearchDefinition extends EntitySearchDefinition
             return [[], []];
         }
 
-        $event = new VaultSearchScopesEvent(VaultUserRefs::fromUser($viewer->user));
+        $event = new VaultSearchScopesEvent(VaultUserRefs::fromUser($viewer->user), $this->origins?->current());
         $this->eventDispatcher?->dispatch($event, VaultEvents::SEARCH_SCOPES);
 
         $baseline = [];
@@ -366,7 +368,7 @@ final class VaultItemSearchDefinition extends EntitySearchDefinition
             return null;
         }
 
-        $event = new VaultFolderAccessCheckEvent($viewer->user, $folder, VaultAccessAction::View, true);
+        $event = new VaultFolderAccessCheckEvent($viewer->user, $folder, VaultAccessAction::View, true, $this->origins?->current());
         $this->eventDispatcher?->dispatch($event, VaultEvents::FOLDER_ACCESS_CHECK);
 
         return $event->isGranted() ? $folder->getName() : null;

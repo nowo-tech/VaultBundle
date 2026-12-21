@@ -658,7 +658,7 @@ Since 1.16.0. YAML only.
 | `health.breach_cache_ttl` | `86400` | Seconds a breach-checker answer is kept per item and secret change (keyed by the item id and `secret_changed_at`, never by the value; failures are not cached); `0` = never |
 | `health.cache_pool` | `cache.app` | PSR-6 pool of the report cache, the throttle and the breach answers; share it between workers |
 | `health.breach_checker` | `null` | Service id implementing `VaultBreachCheckerInterface` (`isBreached(#[SensitiveParameter] string): ?bool`). Use a k-anonymity range API: never send the password or its full hash |
-| `health.policy_resolver` | `null` | Service id implementing `VaultPasswordPolicyResolverInterface` (`forOwner(VaultOwner): ?VaultPasswordPolicy`). Null = `health.policy` for every owner |
+| `health.policy_resolver` | `null` | Service id implementing `VaultPasswordPolicyResolverInterface` (`forOwner(VaultOwner): ?VaultPasswordPolicy`). Option null = `health.policy` for every owner. A resolver that answers null for an owner: `health.policy` in the health report, no rule on save |
 | `health.policy.min_length` | `12` | Shorter passwords are weak |
 | `health.policy.min_classes` | `3` | Character classes required (1–4: lowercase, uppercase, digits, symbols) |
 | `health.policy.max_age_days` | `365` | A password whose secret last changed earlier is *old* |

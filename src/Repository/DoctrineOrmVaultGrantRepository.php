@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Repository;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\VaultBundle\Doctrine\VaultSavepoint;
@@ -15,6 +17,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
+use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Psr\Clock\ClockInterface;
@@ -109,7 +112,8 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
     }
 
     /**
-     * Finds the grant of a grantee on a resource, or null.
+     * Finds the grant of a grantee on a resource as it is stored now, or null. Inside a transaction the row (and the
+     * folder of a folder grant, first) is locked until its end, so the upsert decides on the committed state (2.9.0).
      */
     public function findOne(
         VaultResourceType $resourceType,
@@ -117,6 +121,10 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
         GranteeType $granteeType,
         string $granteeId,
     ): ?VaultGrant {
+        if ($this->em()->getConnection()->isTransactionActive()) {
+            $this->lockFolder($resourceType, $resourceId);
+        }
+
         /** @var list<VaultGrant> $grants */
         $grants = $this->em()->createQueryBuilder()
             ->select('g')
@@ -135,7 +143,7 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
         // 1.17.0 (LQ-V-P2-M1): a case- or accent-insensitive collation may return another grantee's row; never that one.
         foreach ($grants as $grant) {
             if ($grant->getGranteeId() === $granteeId) {
-                return $grant;
+                return $this->storedRow($grant->getId());
             }
         }
 
@@ -143,12 +151,12 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
     }
 
     /**
-     * Finds a grant by id.
+     * Finds a grant by id. An id that is not UTF-8 is unknown, not a database error (2.9.0).
      */
     public function findById(string $id): ?VaultGrant
     {
         /* @var VaultGrant|null */
-        return $this->em()->find(VaultGrant::class, $id);
+        return VaultRowLock::isReadableId($id) ? $this->em()->find(VaultGrant::class, $id) : null;
     }
 
     /**
@@ -314,10 +322,19 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
 
     /**
      * Conditional update of permission and expiry; false when the row is gone.
+     *
+     * The answer comes from reading the row again, never from the number of updated rows: MySQL and MariaDB answer 0 for a
+     * row that already had these values (2.9.0).
      */
     public function updatePermissionAndExpiry(string $id, VaultPermission $permission, ?DateTimeImmutable $expiresAt): bool
     {
-        $query = $this->em()->createQueryBuilder()
+        $grant = $this->findById($id);
+        if (!$grant instanceof VaultGrant) {
+            return false;
+        }
+
+        $connection = $this->em()->getConnection();
+        $query      = $this->em()->createQueryBuilder()
             ->update(VaultGrant::class, 'g')
             ->set('g.permission', ':permission')
             ->set('g.expiresAt', ':expiresAt')
@@ -326,25 +343,30 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
             ->setParameter('expiresAt', $expiresAt, 'datetime_immutable')
             ->setParameter('id', $id)
             ->getQuery();
-        $updated = (int) VaultSavepoint::write($this->em()->getConnection(), static fn (): mixed => $query->execute(), $this->em());
+        $write = function () use ($grant, $query, $id): bool {
+            $this->lockFolder($grant->getResourceType(), $grant->getResourceId());
+            $query->execute();
 
-        $managed = $this->em()->getUnitOfWork()->tryGetById($id, VaultGrant::class);
-        if ($managed instanceof VaultGrant) {
-            if ($updated === 1) {
-                $this->em()->refresh($managed);
-            } else {
-                $this->em()->detach($managed);
-            }
-        }
+            return $this->storedRow($id) instanceof VaultGrant;
+        };
 
-        return $updated === 1;
+        return $connection->isTransactionActive() ? VaultSavepoint::write($connection, $write, $this->em()) : $connection->transactional($write);
     }
 
     /**
-     * Persists and flushes a new grant.
+     * Persists and flushes a new grant. A grant on a folder waits for a move into that folder that is running (2.9.0).
      */
     public function insert(VaultGrant $grant): void
     {
+        if ($grant->getResourceType() === VaultResourceType::Folder) {
+            $this->em()->wrapInTransaction(function (EntityManagerInterface $em) use ($grant): void {
+                $this->lockFolder($grant->getResourceType(), $grant->getResourceId());
+                $em->persist($grant);
+            });
+
+            return;
+        }
+
         $this->em()->persist($grant);
         $this->em()->flush();
     }
@@ -415,6 +437,49 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
             ->where('g.expiresAt IS NOT NULL')
             ->andWhere('g.expiresAt <= :now')
             ->setParameter('now', $now);
+    }
+
+    /**
+     * Locks the folder of a folder grant until the transaction ends: the same row, before any other, as the client
+     * services' move into a folder, which asks whether the folder is shared. An item needs no lock here.
+     */
+    private function lockFolder(VaultResourceType $type, string $resourceId): void
+    {
+        if ($type === VaultResourceType::Folder) {
+            $this->em()->createQueryBuilder()
+                ->select('f.id')
+                ->from(VaultFolder::class, 'f')
+                ->where('f.id = :id')
+                ->setParameter('id', $resourceId)
+                ->getQuery()
+                ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->getScalarResult();
+        }
+    }
+
+    /**
+     * The grant as it is stored now (locked inside a transaction), or null and detached when the row is gone.
+     */
+    private function storedRow(string $id): ?VaultGrant
+    {
+        $query = $this->em()->createQueryBuilder()
+            ->select('g')
+            ->from(VaultGrant::class, 'g')
+            ->where('g.id = :id')
+            ->setParameter('id', $id)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true);
+        if ($this->em()->getConnection()->isTransactionActive()) {
+            $query->setLockMode(LockMode::PESSIMISTIC_WRITE);
+        }
+
+        $grant = $query->getOneOrNullResult();
+        if ($grant instanceof VaultGrant) {
+            return $grant;
+        }
+        $this->afterDelete($id, 0);
+
+        return null;
     }
 
     /**

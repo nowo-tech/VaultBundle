@@ -58,13 +58,15 @@ residual risks.
 | Write path | Transaction | Control | Conflict answer |
 | --- | --- | --- | --- |
 | Item create (`VaultManageController::newItem`, `VaultScopeController::newItem`) | One unit: the item, its catalogue flag (scope) and its tags | Insert; tags are found or created per owner under the unique keys `(creator_id, name)` / `(owner_scope, name)` | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`. A tag created at the same time by another request: 409 `VAULT_DUPLICATE_KEY` (domain), nothing saved |
-| Item edit (`VaultManageController::editItem` POST) | One unit with the item row locked (`SELECT … FOR UPDATE`) | Row lock, then the edit token of the page compared with the row ([below](#two-people-editing-one-item)); the stored secrets kept are read from the locked row | Stale page: 409 `VAULT_ITEM_CHANGED` (domain), nothing saved, the current item shown. Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`. Duplicate new tag: 409 `VAULT_DUPLICATE_KEY` |
+| Item edit (`VaultManageController::editItem` POST) | One unit with the item row locked (`SELECT … FOR UPDATE`); a new folder's row first (2.9.0) | Row lock (folder, then item), then the edit token of the page compared with the row ([below](#two-people-editing-one-item)); the stored secrets kept are read from the locked row | Stale page: 409 `VAULT_ITEM_CHANGED` (domain), nothing saved, the current item shown. Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`. Duplicate new tag: 409 `VAULT_DUPLICATE_KEY` |
+| Client services (`VaultClientItemsInterface`, `…FoldersInterface`, `…GrantsInterface`, 2.9.0) | One unit per call, after a first access check without a lock | Row lock (a folder always before an item, also for `create()` and `restore()` into a folder), the grants read again, every access check again, then the edit token (patch). Inside an application transaction the grants are also read with a shared lock and compared (2.9.0, audit ZOF-L1). Not read again: the per-request memo of scope membership (below) | `VaultItemChangedException` for an old token; an access refusal when a grant was withdrawn meanwhile; `TransientStorageFailure` for a lock conflict, or in an application transaction when the grants changed meanwhile (repeat the whole transaction). Nothing saved, no event |
+| Item move (`VaultItemCommandsInterface::move()`, 2.1) | One unit | Row lock, the folder before the item (2.9.0; it was the item first, so a move could wait for a client patch that held the folder, audit ZOF-L5) | `TransientStorageFailure` for a lock conflict |
 | Folder trash (`VaultManageController::trashFolder`) | One unit: the active items leave the folder, then the folder is marked deleted | Updates by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`; nothing changed (the items stay in the folder) |
 | Item trash / restore (`trashItem`, `restoreItem`) | One flush (one row) | Update by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Item / folder purge (`purgeItem`, trash page) | One transaction: the resource and its grants (`purgeResourceWithGrants()`, 1.16) | Delete by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Folder create (manage and scope) | One flush (one row) | Insert | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Tag delete (`deleteTag`) | One flush (the tag; its links by cascade) | Delete by id, owner checked | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
-| Share / grant change / revoke (`shareItem`, `shareFolder`, `revoke*Grant`, `VaultGrantService`) | One statement each; a revoke of every grant of a resource in `wrapInTransaction()` | Unique `(resource_type, resource_id, grantee_type, grantee_id)` with insert-or-catch (a concurrent grant becomes an update); conditional update / delete by id (a grant purged meanwhile is inserted again once, a revoke that deleted nothing emits no event) | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
+| Share / grant change / revoke (`shareItem`, `shareFolder`, `revoke*Grant`, `VaultGrantService`) | One statement each; a grant on a folder in a transaction that locks the folder's row first (2.9.0); a revoke of every grant of a resource in `wrapInTransaction()` | Unique `(resource_type, resource_id, grantee_type, grantee_id)` with insert-or-catch (a concurrent grant becomes an update); an update reads the row again, never the number of updated rows (2.9.0): the same grant is `unchanged`, a grant purged meanwhile is inserted again once; conditional delete by id (a revoke that deleted nothing emits no event) | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Runtime configuration save (`VaultRuntimeConfigController`, `VaultRuntimeConfigWriter`) | One flush (the settings row) | Last write wins (one admin screen) | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Browser extension login / logout / token touch (`/api/vault/extension/*`) | One flush each (one token row) | Random token hash with a unique key; `last_used_at` touched at most once every five minutes | Lock conflict: 409 JSON `{"error", "code"}` + `X-Conflict-Code` |
 | Personal data erasure (`VaultPersonalDataEraser`) | One transaction **per chunk** (grants, items, folders, tags, user references); since 2.5.0, inside a transaction already open on the vault's connection (UserKit's erasure, your unit), every chunk **joins it** (no transaction or savepoint of its own) | Delete / update by id | Rethrown to the caller as it is (no HTTP route of the vault); a deadlock keeps its error code (no lost savepoint), the caller rolls back the whole erasure |
@@ -76,6 +78,19 @@ residual risks.
 `flush()` in `src/`: the repositories' single-row `save()` / `remove()` (inside a write unit when a page action writes
 several rows), `detachItemsFromFolder()` (inside the folder-trash unit), `saveBatch()` (one per re-encryption batch),
 and the grant repository's revoke inside `wrapInTransaction()`.
+
+### Lock order
+
+Every vault write that locks a folder and an item locks the folder first (2.9.0): the client services, `move()` and the
+edit page. Two moves that cross wait for each other at most for the commit of the first one, never in a deadlock. Host
+code that locks vault rows in its own transaction should follow the same order.
+
+### Scope membership in a client call
+
+The client services check access again under the lock with the grants as committed. Scope membership is the exception
+(audit ZOF-I7): it comes from the per-request memo of your `scope_access` port (`RequestScopedScopeAccessCache`), which
+is not read again under the lock. A member removed while a call waits still counts for that call; the next request asks
+your port again.
 
 ## Two people editing one item
 
@@ -198,6 +213,16 @@ and is refused.
 - `tests/E2E/VaultCreateLimitDatabaseTest.php` (2.5.0, group `database`): a creation racing for the last place waits for
   the other writer's commit, counts its item and is refused (422), on the three servers; on PostgreSQL also the first
   item of an owner with no stored item (advisory lock).
+- `tests/Integration/HostPorts/ConcurrentClientCallsDatabaseTest.php` (2.9.0, group `database`): a second process holds
+  the row while a client call waits. A grant deleted, lowered or expired there no longer counts, a folder shared there
+  stops the move, and of two patches with one token only one is saved. The same inside a transaction of the
+  application: on MySQL and MariaDB the call throws `TransientStorageFailure`, on PostgreSQL it refuses, and repeated
+  the answer is the refusal; a call in a host transaction works and commits with it. A writer that holds the folder and
+  then asks for the item does not deadlock a client patch, a client restore or `move()`. `tests/E2E/VaultConcurrencyDatabaseTest.php`
+  does the same for the edit page.
+- `tests/Integration/HostPorts/ConcurrentGrantsDatabaseTest.php` (2.9.0, group `database`): a grant that meets the same
+  grant, a change or a revoke; a folder grant that meets a running move (the grant waits, or the move is refused); and
+  hundreds of grants, revokes and moves that cross in two processes without a deadlock.
 - `tests/E2E/VaultUserKitDatabaseTest.php` (2.5.0, group `database`): the vault erasure joins UserKit's transaction; a
   later failing eraser and a lock wait both leave every vault row and no open nesting level, the lock error is
   reported as such, and the retry erases everything.

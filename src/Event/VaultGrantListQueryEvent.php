@@ -10,6 +10,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Support\VaultUserRefs;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\Event;
@@ -39,7 +40,17 @@ final class VaultGrantListQueryEvent extends Event
          * listed one. False (default) fails closed: without a listed grantee nobody can be granted access.
          */
         private readonly bool $allowUnlistedGrantees = false,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

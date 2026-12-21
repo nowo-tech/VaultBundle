@@ -13,12 +13,14 @@ use Nowo\VaultBundle\Event\VaultItemChangeEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultItemCreateDeniedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
 use Nowo\VaultBundle\Security\VaultScopeAccess;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
 use Psr\Clock\ClockInterface;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -39,6 +41,7 @@ final readonly class VaultItemCreator
         private ?ClockInterface $clock = null,
         /** 2.5.0: ITEM_CREATE_CHECK (plan item limits); null = no check. */
         private ?VaultItemCreateGate $createGate = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -54,8 +57,10 @@ final readonly class VaultItemCreator
      */
     public function create(
         VaultItemType $type,
+        #[SensitiveParameter]
         string $title,
         UserInterface $creator,
+        #[SensitiveParameter]
         array $payload,
         ?VaultFolder $folder = null,
     ): VaultItem {
@@ -84,8 +89,10 @@ final readonly class VaultItemCreator
     public function createInScope(
         UserInterface $actor,
         VaultItemType $type,
+        #[SensitiveParameter]
         string $title,
         string $scope,
+        #[SensitiveParameter]
         array $payload,
         ?VaultFolder $folder = null,
     ): VaultItem {
@@ -106,7 +113,7 @@ final readonly class VaultItemCreator
         return $item;
     }
 
-    private function dispatchCreated(VaultItem $item, UserInterface $actor): void
+    private function dispatchCreated(#[SensitiveParameter] VaultItem $item, UserInterface $actor): void
     {
         $this->eventDispatcher?->dispatch(new VaultItemChangeEvent(
             UserIdResolver::getId($actor),
@@ -115,6 +122,7 @@ final readonly class VaultItemCreator
             VaultItemChangeEvent::KIND_CREATED,
             true,
             $this->clock?->now() ?? new DateTimeImmutable(),
+            $this->origins?->current(),
         ), VaultEvents::ITEM_CHANGED);
     }
 }

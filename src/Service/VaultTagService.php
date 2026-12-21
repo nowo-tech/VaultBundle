@@ -11,15 +11,21 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Entity\VaultTag;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultTagChangeEvent;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultScopeTagRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultTagRepositoryInterface;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Psr\Clock\ClockInterface;
+use SensitiveParameter;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+use function array_filter;
+use function array_map;
+use function array_unique;
 use function mb_strlen;
 use function preg_replace;
+use function sort;
 use function trim;
 
 /**
@@ -37,6 +43,7 @@ final readonly class VaultTagService
         private VaultItemRepositoryInterface $itemRepository,
         private ?EventDispatcherInterface $eventDispatcher = null,
         private ?ClockInterface $clock = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -64,12 +71,13 @@ final readonly class VaultTagService
      * Replaces the item tags with the normalised, deduplicated names (creating missing tags). The tags have the
      * item's owner: the creator's tags for a personal item, the scope's tags for a scope item (1.16.0).
      *
+     * @param object $creator the acting user (TAG_CHANGED actor id of a new tag; owner of a new personal tag)
      * @param list<string> $tagNames
      *
      * @deprecated since 2.1.0: host code calls {@see VaultItemCommandsInterface::retag()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function syncItemTags(VaultItem $item, object $creator, array $tagNames): void
+    public function syncItemTags(#[SensitiveParameter] VaultItem $item, object $creator, #[SensitiveParameter] array $tagNames): void
     {
         $scope = $item->getOwnerScope();
         $tags  = [];
@@ -80,7 +88,7 @@ final readonly class VaultTagService
                 continue;
             }
 
-            $tag = $scope !== null ? $this->findOrCreateInScope($scope, $normalized) : $this->findOrCreate($creator, $normalized);
+            $tag = $scope !== null ? $this->findOrCreateInScope($scope, $normalized, $creator) : $this->findOrCreate($creator, $normalized);
             if (isset($seen[$tag->getId()])) {
                 continue;
             }
@@ -94,9 +102,26 @@ final readonly class VaultTagService
     }
 
     /**
+     * Whether {@see syncItemTags()} with these names would change the item's tags (2.9.0; names normalised, order ignored).
+     *
+     * @internal
+     *
+     * @param array<array-key, string> $tagNames
+     */
+    public static function changesTags(#[SensitiveParameter] VaultItem $item, #[SensitiveParameter] array $tagNames): bool
+    {
+        $current = array_filter($item->getTagNames(), static fn (string $name): bool => $name !== '');
+        $next    = array_filter(array_unique(array_map(self::normalizeName(...), $tagNames)), static fn (string $name): bool => $name !== '');
+        sort($current);
+        sort($next);
+
+        return $current !== $next;
+    }
+
+    /**
      * Returns the creator's tag with this name, creating it when missing.
      */
-    public function findOrCreate(object $creator, string $name): VaultTag
+    public function findOrCreate(object $creator, #[SensitiveParameter] string $name): VaultTag
     {
         $normalized = self::normalizeName($name);
         if ($normalized === '') {
@@ -117,8 +142,10 @@ final readonly class VaultTagService
 
     /**
      * Returns the scope tag with this name, creating it when missing (1.16.0).
+     *
+     * @param object|null $actor who creates it (TAG_CHANGED actor id, 2.9.0)
      */
-    public function findOrCreateInScope(string $scope, string $name): VaultTag
+    public function findOrCreateInScope(string $scope, #[SensitiveParameter] string $name, ?object $actor = null): VaultTag
     {
         $normalized = self::normalizeName($name);
         if ($normalized === '') {
@@ -132,7 +159,7 @@ final readonly class VaultTagService
 
         $tag = VaultTag::forScope($normalized, $scope);
         $this->tagRepository->save($tag);
-        $this->changed($tag, VaultTagChangeEvent::KIND_CREATED, null);
+        $this->changed($tag, VaultTagChangeEvent::KIND_CREATED, $actor);
 
         return $tag;
     }
@@ -155,7 +182,7 @@ final readonly class VaultTagService
         // @igor-ignore - Service coordinates I/O or request-scoped work; not unsafe worker singleton state.
         $this->tagRepository->remove($tag);
         $this->eventDispatcher?->dispatch(
-            new VaultTagChangeEvent(UserIdResolver::getId($creator), $tagId, $ownerKey, VaultTagChangeEvent::KIND_DELETED, $this->now()),
+            new VaultTagChangeEvent(UserIdResolver::getId($creator), $tagId, $ownerKey, VaultTagChangeEvent::KIND_DELETED, $this->now(), $this->origins?->current()),
             VaultEvents::TAG_CHANGED,
         );
     }
@@ -163,10 +190,10 @@ final readonly class VaultTagService
     /**
      * TAG_CHANGED after the vault's flush (1.19.0): ids only.
      */
-    private function changed(VaultTag $tag, string $kind, ?object $actor): void
+    private function changed(#[SensitiveParameter] VaultTag $tag, string $kind, ?object $actor): void
     {
         $this->eventDispatcher?->dispatch(
-            new VaultTagChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $tag->getId(), $tag->getOwner()->key(), $kind, $this->now()),
+            new VaultTagChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $tag->getId(), $tag->getOwner()->key(), $kind, $this->now(), $this->origins?->current()),
             VaultEvents::TAG_CHANGED,
         );
     }
@@ -188,7 +215,7 @@ final readonly class VaultTagService
     /**
      * Collapses whitespace, trims and truncates a tag name to the maximum length.
      */
-    public static function normalizeName(string $name): string
+    public static function normalizeName(#[SensitiveParameter] string $name): string
     {
         $normalized = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
 

@@ -15,6 +15,6 @@ enum VaultGrantResult: string
     /** The existing grant got a new permission and / or expiry (GRANT_UPDATED). */
     case Updated = 'updated';
 
-    /** Already covered by a permanent grant: nothing written, no event. */
+    /** The same grant again (2.9.0), or already covered by a permanent grant: nothing written, no event. */
     case Unchanged = 'unchanged';
 }

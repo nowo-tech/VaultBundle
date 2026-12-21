@@ -18,6 +18,7 @@ use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultHealthThrottledException;
 use Nowo\VaultBundle\Exception\VaultHealthTooLargeException;
 use Nowo\VaultBundle\Integration\PasswordStrengthIntegration;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultScopeItemRepositoryInterface;
 use Nowo\VaultBundle\Security\VaultBreachCheckerInterface;
@@ -98,6 +99,7 @@ final readonly class VaultHealthReporter implements VaultHealthReportProviderInt
         private int $breachCacheTtl = 0,
         /** 1.19.0 (NJ-1): resolves a reference given by id through the user locator port. */
         private ?VaultUserRefResolver $refs = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -112,7 +114,7 @@ final readonly class VaultHealthReporter implements VaultHealthReportProviderInt
             throw new VaultAccessDeniedException();
         }
 
-        $check = new VaultHealthAccessCheckEvent($viewer, $owner->key(), $access->health);
+        $check = new VaultHealthAccessCheckEvent($viewer, $owner->key(), $access->health, $this->origins?->current());
         $this->eventDispatcher->dispatch($check, VaultEvents::HEALTH_ACCESS_CHECK);
         if (!$check->isGranted()) {
             throw new VaultAccessDeniedException();

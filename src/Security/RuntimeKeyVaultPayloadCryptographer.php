@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Security;
 
+use SensitiveParameter;
+
 /**
  * Resolves the libsodium master key from merged runtime config (YAML bootstrap + optional DB override).
  */
@@ -24,7 +26,7 @@ final class RuntimeKeyVaultPayloadCryptographer implements VaultPayloadCryptogra
     /**
      * Encrypts the payload with the currently configured key.
      */
-    public function encrypt(array $payload): string
+    public function encrypt(#[SensitiveParameter] array $payload): string
     {
         return $this->delegate()->encrypt($payload);
     }

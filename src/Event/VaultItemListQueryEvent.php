@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Support\VaultUserRefs;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\Event;
@@ -35,7 +36,17 @@ final class VaultItemListQueryEvent extends Event
         private readonly bool $sharedOnly = false,
         /** 1.19.0 (NJ-1): resolves a reference by id through the user locator port (set by the vault). */
         private readonly ?Closure $refResolver = null,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

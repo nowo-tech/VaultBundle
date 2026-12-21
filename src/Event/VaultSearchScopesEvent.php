@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Event;
 
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Symfony\Contracts\EventDispatcher\Event;
@@ -38,7 +39,17 @@ final class VaultSearchScopesEvent extends Event
      */
     public function __construct(
         private readonly VaultUserRef $user,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

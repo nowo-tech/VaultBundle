@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Event;
 
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Symfony\Contracts\EventDispatcher\Event;
 
 /**
@@ -24,7 +25,17 @@ final class VaultRevealThrottledEvent extends Event
         private readonly ?string $actorId,
         private readonly string $itemId,
         private readonly string $window,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

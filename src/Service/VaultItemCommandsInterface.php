@@ -12,6 +12,7 @@ use Nowo\VaultBundle\Exception\VaultItemChangedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Nowo\VaultBundle\View\VaultItemView;
+use SensitiveParameter;
 
 /**
  * Item writes for a host (2.1.0, DDD-host checklist B1, REQ-ARCH-001 rules 1 and 3): the actor is a
@@ -38,7 +39,17 @@ interface VaultItemCommandsInterface
      * @param array<string, mixed> $payload the item fields (the keys of the type's form)
      * @param list<string> $tagNames tag names (normalised; missing tags are created)
      */
-    public function create(VaultUserRef $actor, VaultItemType $type, string $title, array $payload, ?string $folderId = null, array $tagNames = []): VaultItemView;
+    public function create(
+        VaultUserRef $actor,
+        VaultItemType $type,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $payload,
+        ?string $folderId = null,
+        #[SensitiveParameter]
+        array $tagNames = [],
+    ): VaultItemView;
 
     /**
      * Creates an item owned by a scope; the actor needs `create` in the scope and the folder must belong to it.
@@ -46,7 +57,18 @@ interface VaultItemCommandsInterface
      * @param array<string, mixed> $payload
      * @param list<string> $tagNames
      */
-    public function createInScope(VaultUserRef $actor, string $scope, VaultItemType $type, string $title, array $payload, ?string $folderId = null, array $tagNames = []): VaultItemView;
+    public function createInScope(
+        VaultUserRef $actor,
+        string $scope,
+        VaultItemType $type,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $payload,
+        ?string $folderId = null,
+        #[SensitiveParameter]
+        array $tagNames = [],
+    ): VaultItemView;
 
     /**
      * Replaces the title and the payload of an active item (Edit; a read-only item is refused). The payload replaces
@@ -58,7 +80,7 @@ interface VaultItemCommandsInterface
      *
      * @param array<string, mixed> $payload
      */
-    public function update(VaultUserRef $actor, string $itemId, string $title, array $payload, ?string $expectedEditToken = null): VaultItemView;
+    public function update(VaultUserRef $actor, string $itemId, #[SensitiveParameter] string $title, #[SensitiveParameter] array $payload, ?string $expectedEditToken = null): VaultItemView;
 
     /**
      * Moves an active item to another folder of its owner (null: no folder). Only the owner may organise: the personal
@@ -72,7 +94,7 @@ interface VaultItemCommandsInterface
      *
      * @param list<string> $tagNames
      */
-    public function retag(VaultUserRef $actor, string $itemId, array $tagNames): VaultItemView;
+    public function retag(VaultUserRef $actor, string $itemId, #[SensitiveParameter] array $tagNames): VaultItemView;
 
     /**
      * Moves an active item to the trash (Delete).

@@ -11,11 +11,13 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultFolderChangeEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultScopeFolderRepositoryInterface;
 use Nowo\VaultBundle\Security\VaultScopeAccess;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Psr\Clock\ClockInterface;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -32,6 +34,7 @@ final readonly class VaultFolderService
         private ?VaultAccessGuard $accessGuard = null,
         private ?EventDispatcherInterface $eventDispatcher = null,
         private ?ClockInterface $clock = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -45,7 +48,7 @@ final readonly class VaultFolderService
      * @deprecated since 2.1.0: host code calls {@see VaultFolderCommandsInterface::createInScope()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function createInScope(UserInterface $actor, string $name, string $scope, ?VaultFolder $parent = null): VaultFolder
+    public function createInScope(UserInterface $actor, #[SensitiveParameter] string $name, string $scope, ?VaultFolder $parent = null): VaultFolder
     {
         $access = $this->accessGuard?->resolveScopeAccess($actor, $scope);
         if (!$access instanceof VaultScopeAccess || !$access->create) {
@@ -83,7 +86,7 @@ final readonly class VaultFolderService
      * @deprecated since 2.1.0: host code calls {@see VaultFolderCommandsInterface::create()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function create(string $name, object $creator, ?VaultFolder $parent = null): VaultFolder
+    public function create(#[SensitiveParameter] string $name, object $creator, ?VaultFolder $parent = null): VaultFolder
     {
         $folder = new VaultFolder($name, $creator, $parent);
         $this->folderRepository->save($folder);
@@ -95,14 +98,16 @@ final readonly class VaultFolderService
     /**
      * Renames and persists a folder.
      *
+     * @param object|null $actor the user making the change (FOLDER_CHANGED actor id, 2.9.0)
+     *
      * @deprecated since 2.1.0: host code calls {@see VaultFolderCommandsInterface::rename()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function rename(VaultFolder $folder, string $name): VaultFolder
+    public function rename(#[SensitiveParameter] VaultFolder $folder, #[SensitiveParameter] string $name, ?object $actor = null): VaultFolder
     {
         $folder->setName($name);
         $this->folderRepository->save($folder);
-        $this->changed($folder, VaultFolderChangeEvent::KIND_RENAMED, null);
+        $this->changed($folder, VaultFolderChangeEvent::KIND_RENAMED, $actor);
 
         return $folder;
     }
@@ -120,10 +125,10 @@ final readonly class VaultFolderService
     /**
      * FOLDER_CHANGED after the vault's flush (1.19.0): ids only.
      */
-    private function changed(VaultFolder $folder, string $kind, ?object $actor): void
+    private function changed(#[SensitiveParameter] VaultFolder $folder, string $kind, ?object $actor): void
     {
         $this->eventDispatcher?->dispatch(
-            new VaultFolderChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $folder->getId(), $folder->getOwner()->key(), $kind, $this->clock?->now() ?? new DateTimeImmutable()),
+            new VaultFolderChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $folder->getId(), $folder->getOwner()->key(), $kind, $this->clock?->now() ?? new DateTimeImmutable(), $this->origins?->current()),
             VaultEvents::FOLDER_CHANGED,
         );
     }

@@ -10,6 +10,7 @@ use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Nowo\VaultBundle\Support\VaultUserRefResolver;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 use function mb_strlen;
@@ -59,7 +60,7 @@ trait VaultCommandsTrait
     /**
      * @throws InvalidArgumentException when the text is blank or longer than the column
      */
-    private static function requireText(string $value, int $max, string $what): string
+    private static function requireText(#[SensitiveParameter] string $value, int $max, string $what): string
     {
         if (trim($value) === '' || mb_strlen($value) > $max) {
             throw new InvalidArgumentException(sprintf('The %s is 1 to %d characters and not blank.', $what, $max));

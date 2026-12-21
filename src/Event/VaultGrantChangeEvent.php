@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
 use Symfony\Contracts\EventDispatcher\Event;
 
@@ -41,7 +42,17 @@ final class VaultGrantChangeEvent extends Event
         private readonly ?VaultPermission $previousPermission = null,
         private readonly ?DateTimeImmutable $previousExpiresAt = null,
         private readonly ?string $reason = null,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

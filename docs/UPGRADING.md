@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.9.0](#to-290)
 - [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
 - [To 2.6.0](#to-260)
@@ -106,6 +107,43 @@
 - [To 1.4.0](#to-140)
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
+
+## To 2.9.0
+
+From **2.8.x**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
+
+No configuration change and no migration.
+
+**Folder and tag events name the person.** `FOLDER_CHANGED` for `renamed`, `trashed`, `restored` and `purged`, and
+`TAG_CHANGED` for a new scope tag, had a null `getActorId()`. They now carry the id of the acting user. A listener that
+read null as "the system" must not do so for these kinds any more.
+
+**The same grant twice sends no event.** Granting what a person or team already has (same permission, same expiry)
+answers `VaultGrantResult::Unchanged` and sends no `GRANT_UPDATED`. Before, MySQL and MariaDB failed with a unique
+constraint error, and PostgreSQL and SQLite sent the event and answered `Updated`.
+
+**`VaultRevealedValue` cannot be cloned.** `clone` on it is now an error. Pass the object itself, or read its value with
+`get()`.
+
+**`DoctrineOrmVaultGrantRepository::findOne()` locks.** Inside a transaction it now locks the grant's row (for a folder
+grant, the folder's row first) until the transaction ends, and always reads the row again from the database. The bundle
+calls it only when it grants. If your code calls it: in a `READ ONLY` transaction it fails, other writers of that grant
+wait until you commit, and a change to that grant you had not flushed is replaced by the stored row. Call it outside
+your transaction, or use `findById()` / your own query when you only read.
+
+**Grantee ids are checked first.** `grantAs()` and the share page refuse a grantee id that is empty, longer than 128
+characters, not valid UTF-8 or holds a control character with `grantee_not_allowed`, before your `GRANT_LIST_QUERY` and
+`GRANT_POLICY_CHECK` listeners. An empty id was accepted before.
+
+**Lock order of moves.** `VaultItemCommandsInterface::move()` and the item edit page lock the target folder before the
+item. If your own code locks vault rows in one transaction, lock folders before items too.
+
+**An own payload cryptographer** should repeat `#[\SensitiveParameter]` on `encrypt(array $payload)`: PHP does not
+inherit the attribute from the interface.
 
 ## To 2.8.0
 

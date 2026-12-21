@@ -19,6 +19,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultGrantChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
 use Nowo\VaultBundle\Exception\VaultGrantRefusedException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultUserLocatorGate;
 use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultGrantExpiryRepositoryInterface;
@@ -32,6 +33,8 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+use function preg_match;
+
 use const DATE_ATOM;
 
 /**
@@ -39,11 +42,14 @@ use const DATE_ATOM;
  *
  * Since 1.16.0 {@see self::grantAs()} and {@see self::revokeAs()} are the entry points for the UI and for host flows
  * (access-request approvals): they re-check at the call that the actor may Share the resource (REQ-SEC-001), apply
- * the temporary-grant rules and emit the GRANT_* events. Writes are race-safe (conditional UPDATE / DELETE with an
+ * the temporary-grant rules and emit the GRANT_* events. Writes are race-safe (conditional DELETE with an
  * affected-rows check) with the Doctrine repository.
  */
 final readonly class VaultGrantService
 {
+    /** Length of the `grantee_id` column. */
+    private const MAX_GRANTEE_ID_LENGTH = 128;
+
     /**
      * Stores the grant repository, the optional logger and the 1.16.0 collaborators (all optional for BC: grantAs()
      * and revokeAs() need the access guard and the item / folder repositories).
@@ -61,13 +67,15 @@ final readonly class VaultGrantService
         private ?VaultGrantListResolver $grantListResolver = null,
         private ?VaultUserLocatorGate $userLocator = null,
         private array $temporary = [],
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
     /**
      * Grants (or updates) access to an item or folder on behalf of an actor (1.16.0).
      *
-     * Checks, in order: the resource exists and is active and the actor may Share it now; no self grant; the
+     * Checks, in order: the resource exists and is active and the actor may Share it now; the grantee id is 1 to 128
+     * characters of UTF-8 without control characters (2.9.0, `grantee_not_allowed`); no self grant; the
      * grantee is allowed by GRANT_LIST_QUERY (fail closed); a user grantee of a scope resource is a member of the
      * scope; a temporary grant respects `grants.temporary` (TTL range, permission cap); GRANT_POLICY_CHECK. A
      * temporary grant never replaces or upgrades a permanent one (Q-O6).
@@ -88,6 +96,11 @@ final readonly class VaultGrantService
     ): VaultGrantResult {
         $resource = $this->loadShareableResource($actor, $resourceType, $resourceId);
         $actorId  = UserIdResolver::getId($actor);
+
+        // 2.9.0: what the rules below compare must be exactly what the database will store.
+        if (!self::isStorableGrantee($granteeId)) {
+            $this->refuse(VaultGrantRefusedException::GRANTEE_NOT_ALLOWED, $actorId, $resourceType, $resourceId);
+        }
 
         if ($granteeType === GranteeType::User && $actorId !== null && $granteeId === $actorId) {
             $this->refuse(VaultGrantRefusedException::SELF_GRANT, $actorId, $resourceType, $resourceId);
@@ -121,7 +134,7 @@ final readonly class VaultGrantService
             }
         }
 
-        $policy = new VaultGrantPolicyCheckEvent($actor, $resourceType, $resourceId, $granteeType, $granteeId, $permission, $expiresAt);
+        $policy = new VaultGrantPolicyCheckEvent($actor, $resourceType, $resourceId, $granteeType, $granteeId, $permission, $expiresAt, $this->origins?->current());
         $this->eventDispatcher?->dispatch($policy, VaultEvents::GRANT_POLICY_CHECK);
         if ($policy->isDenied()) {
             $this->refuse((string) $policy->getDeniedCode(), $actorId, $resourceType, $resourceId);
@@ -204,6 +217,7 @@ final readonly class VaultGrantService
             $previousPermission,
             $previousExpiresAt,
             $reason,
+            $this->origins?->current(),
         ), $eventName);
     }
 
@@ -271,6 +285,11 @@ final readonly class VaultGrantService
             $this->refuse(VaultGrantRefusedException::WOULD_REPLACE_PERMANENT, $actorId, $existing->getResourceType(), $existing->getResourceId());
         }
 
+        if ($permission === $previousPermission && $expiresAt?->format('Y-m-d H:i:s') === $previousExpiresAt?->format('Y-m-d H:i:s')) {
+            // The same grant again (2.9.0), compared as the column stores it: nothing to write and nothing to tell.
+            return [VaultGrantResult::Unchanged, $existing];
+        }
+
         if ($this->grantRepository instanceof VaultGrantExpiryRepositoryInterface) {
             if (!$this->grantRepository->updatePermissionAndExpiry($existing->getId(), $permission, $expiresAt)) {
                 // Purged meanwhile: retry once as an insert.
@@ -328,6 +347,15 @@ final readonly class VaultGrantService
         }
 
         $this->grantRepository->save($grant);
+    }
+
+    /**
+     * Whether a database stores this grantee id as it is: not empty, UTF-8, no control character, and it fits the column.
+     */
+    private static function isStorableGrantee(string $granteeId): bool
+    {
+        // No match for text that is not UTF-8 (the `u` modifier).
+        return preg_match('/^\P{Cc}{1,' . self::MAX_GRANTEE_ID_LENGTH . '}$/Du', $granteeId) === 1;
     }
 
     /**

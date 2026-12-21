@@ -426,6 +426,18 @@ Since 1.19.0 every hook event that carries the user also gives it as a framework
 list, policy and share events) and the ids of its resources (`getItemId()`, `getFolderId()`, `getOwnerKey()`,
 `VaultItemListResultEvent::getItemIds()`). The `UserInterface` getters were removed in 2.0 (deprecated since 1.19).
 
+Since 2.9.0:
+
+- Every event that a [client call](#client-services-290) can cause has `getClientOrigin()`: the `VaultClientOrigin` of
+  that call, or null for the vault pages, the browser extension, commands and your own code. The events of the browser
+  extension login and tokens, the catalogue, a finished health report, the decrypted export and the personal data erasure
+  do not have it: no client call reaches them.
+- `VaultItemChangeEvent::getChangedFields()` names what an `updated` or `moved` event changed: payload field names plus
+  `title`, `folder`, `tags` and `attachment`, never a value. An empty list means that none of them changed (a change of
+  the item's catalogue visibility is not named). Null means "not known": the other kinds, a stored content that cannot be
+  decrypted, or a difference under a payload key the vault does not know. Treat null as "anything may have changed".
+- `FOLDER_CHANGED` and `TAG_CHANGED` carry the acting user in `getActorId()`.
+
 The change events (`ITEM_CHANGED`, `FOLDER_CHANGED`, `TAG_CHANGED`, `GRANT_*`) are dispatched after the vault's commit.
 Inside a transaction your own code opened on the vault's connection (the vault's unit is then a savepoint) they leave
 when the vault's unit ends, unless you opt in to `events.after_host_commit: true` (2.1.0, the default from 3.0): then they
@@ -666,6 +678,7 @@ The ports you implement or call:
 | `Service\VaultItemCommandsInterface`, `…FolderCommandsInterface`, `…GrantCommandsInterface`, `…TagCommandsInterface` | `VaultUserRef` + ids → views (2.1.0) | you call them |
 | `Service\VaultItemQueryInterface` | `VaultItemCriteria` / ids → `VaultItemPage` / `VaultItemView` (2.1.0) | you call it |
 | `Service\VaultAccessCheckInterface` | `VaultUserRef` + id + `VaultAccessAction` → bool (2.1.0) | you call it |
+| `Service\VaultClientItemsInterface`, `…ClientFoldersInterface`, `…ClientGrantsInterface` | `VaultClientCall` + owner key + ids → views (2.9.0) | you call them |
 
 ### Host ports by id (2.1.0)
 
@@ -746,6 +759,88 @@ final readonly class SeedOrganisationVault
   grants, the access-check and read-only events). The role checks of the vault pages (`security.*_roles` or your
   `VaultAccessPolicyInterface`: access, create, list, revoke) are UI gates: check them in your use case before calling
   a port when your users need them.
+
+### Client services (2.9.0)
+
+For a host application that offers its vault to an API client (a desktop or mobile app). They are PHP services: the
+bundle adds no route, and your application authenticates the client and limits its calls.
+
+```php
+use Nowo\TransactionContract\TransientStorageFailure;
+use Nowo\VaultBundle\Dto\VaultItemPatch;
+use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
+use Nowo\VaultBundle\Exception\VaultActionForbiddenException;
+use Nowo\VaultBundle\Exception\VaultInvalidFieldsException;
+use Nowo\VaultBundle\Exception\VaultItemChangedException;
+use Nowo\VaultBundle\Exception\VaultMoveSharesItemException;
+use Nowo\VaultBundle\Service\VaultClientItemsInterface;
+use Nowo\VaultBundle\ValueObject\VaultClientCall;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
+use Nowo\VaultBundle\ValueObject\VaultUserRef;
+
+$call = new VaultClientCall(
+    VaultUserRef::ofId($userId),
+    new VaultClientOrigin('desktop', $tokenId, $contextKey, $requestId), // the id of the token, never the token
+);
+
+$detail = $items->view($call, 'user:' . $userId, $itemId);
+$patch  = VaultItemPatch::none()->withTitle('Mail')->withFields(['username' => 'ana', 'note' => null]);
+
+try {
+    $saved = $items->patch($call, 'user:' . $userId, $itemId, $detail->item->editToken, $patch);
+} catch (VaultAccessDeniedException) {      // unknown, or not visible to this person: answer 404
+} catch (VaultActionForbiddenException) {   // visible, but not allowed: 403
+} catch (VaultItemChangedException) {       // saved by somebody else meanwhile: read it again
+} catch (VaultMoveSharesItemException) {    // ask the person, then call again with allowSharedFolder: true
+} catch (VaultInvalidFieldsException $e) {  // $e->getFields(): ['password' => ['min_length']]
+} catch (TransientStorageFailure) {         // nothing saved: call once more, then answer 409 or 503 (Retry-After)
+}
+```
+
+- **Origin.** Every event the call causes carries it. Client routes always pass an origin; the kit's client code cannot
+  call a command without one, and a test proves it for each event. A host listener that finds no origin uses the web
+  page's context only if there is a signed-in web session, and refuses otherwise.
+- **Owner key.** `user:<id>` or `scope:<key>`: the vault the client thinks it works in. A row of another owner is
+  answered like an unknown one. `create()` accepts the person's own vault or a scope where they may create.
+- **`view()`** gives the metadata, which fields hold a value and what the person may do. Values leave only through
+  `reveal()`, one at a time, with your veto, the limits and the audit event of the vault pages; the origin's channel is
+  in that event. Do not call `reveal()` inside a transaction.
+- **`patch()`** changes only what you set, all of it or nothing. Null clears a field; an empty string or list is refused
+  (`empty`). Title and fields need Edit; folder and tags need the organiser right. An attachment cannot be sent and stays
+  as it is. Nothing changed: no event. One `updated` event otherwise, plus `moved` for a new folder.
+- **Into a shared folder.** An item in a folder is shared with the people of that folder, so `patch()` (a move),
+  `create()` (in a folder) and `restore()` (into the folder the item was in, which may have got grants while the item
+  was in the trash) refuse a folder with active grants with `VaultMoveSharesItemException`. Pass
+  `allowSharedFolder: true` after the person agreed.
+- **Password policy.** A login password is checked like in the item form: the policy of the owner, when it has
+  `enforceOnSave`. No policy, no rule.
+- **Trash and restore** of items and folders can be repeated: the second call gives the same answer and no event. The
+  same grant twice answers `unchanged` and sends no event.
+- **Retry.** Every write may throw `TransientStorageFailure`: another call held the same rows (two moves that cross,
+  a lock wait that timed out), or a grant changed while the call waited inside a transaction of yours. Nothing was
+  saved and no event was sent. Call once more; if it fails again, answer 409 or 503 with `Retry-After`.
+- **Inside a transaction of yours** the services work and commit with it. On MySQL and MariaDB (`REPEATABLE READ`) that
+  transaction may not see a grant given or withdrawn while the call waited, even if it has only begun: the call's own
+  first check fixes what it sees. The vault then reads the grants once more with a shared lock and, when they differ,
+  throws `TransientStorageFailure`. Roll back and repeat your whole transaction, not only the call. PostgreSQL at its
+  default level (`READ COMMITTED`) and calls outside a transaction see the change and answer with the refusal itself.
+- **Folders and grants.** `VaultClientFoldersInterface` creates, renames, trashes and restores folders;
+  `VaultClientGrantsInterface` lists, grants and revokes on **items** only.
+- **Ids.** A grantee id must be 1 to 128 characters of valid UTF-8 without a control character; any other is refused
+  with `grantee_not_allowed` before your `GRANT_POLICY_CHECK` listener is asked (also in `grantAs()` and on the share
+  page). An item, folder or grant id that is not UTF-8 is answered like an unknown one.
+- **Traces.** Titles, fields, tags and folder names are `#[\SensitiveParameter]` and never captured by a closure, so no
+  argument or closure in a stack trace or in a backtrace taken by your listener holds them. Field values never appear.
+  Titles, tag names and folder names still appear inside the stored rows (the item, tag and folder entities) that
+  Doctrine and the event frames carry, as in the event your listener receives. Keep `zend.exception_ignore_args=On` in
+  production anyway. An own `VaultPayloadCryptographerInterface` must repeat the attribute on `encrypt()`: PHP does not
+  inherit it.
+- As with the 2.1 ports, the role checks of the vault pages are yours to apply.
+
+The 2.1 command ports keep their signature and behaviour: `update()` replaces the whole payload and applies no password
+policy, `moveToTrash()` refuses an item that is already in the trash, `restore()` always sends its event, `purge()`
+accepts an active item, and none of them checks the owner you expect. Use the client services for calls that come from a
+client.
 
 The entity / `UserInterface` signatures of `VaultItemCreator`, `VaultItemUpdater`, `VaultFolderService`,
 `VaultTagService`, `VaultTrashService`, `VaultGrantService::grantAs()` / `revokeAs()` and `VaultAccessGuard` stay for the

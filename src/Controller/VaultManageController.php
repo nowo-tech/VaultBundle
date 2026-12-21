@@ -21,6 +21,7 @@ use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Event\VaultGrantListQueryEvent;
+use Nowo\VaultBundle\Event\VaultItemChangeEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
 use Nowo\VaultBundle\EventListener\VaultConflictListener;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
@@ -500,6 +501,11 @@ final class VaultManageController extends AbstractController
                 // the committed row: its stored secrets are kept from that row (never from this page's older read),
                 // and a page opened before that save is refused instead of overwriting it.
                 $this->inWriteUnit(function () use ($item, $data, $request, $cleared, $token, $canOrganise, $scope, $user): void {
+                    // 2.9.0: a new folder's row first, then the item's, as every other move does; the other way round two
+                    // moves could wait for each other.
+                    if ($canOrganise && $data->folder instanceof VaultFolder && $data->folder->getId() !== $item->getFolder()?->getId()) {
+                        $this->writeUnit?->lockForUpdate($data->folder);
+                    }
                     $this->writeUnit?->lockForUpdate($item);
                     if (is_string($token) && $token !== '' && !hash_equals(VaultItemEditToken::of($item), $token)) {
                         throw new VaultItemChangedException();
@@ -511,7 +517,7 @@ final class VaultManageController extends AbstractController
                     // Folder and tags are the owner's organisation: a grantee with Write may change the content only (a
                     // folder move was a privilege escalation path, SEC-004 M1; the editor's folders / tags replaced the
                     // owner's, L1/L2).
-                    $this->itemUpdater->update($item, $data->title, $newPayload, $canOrganise ? $data->folder : $item->getFolder(), $user);
+                    $this->itemUpdater->update($item, $data->title, $newPayload, $canOrganise ? $data->folder : $item->getFolder(), $user, $canOrganise && VaultTagService::changesTags($item, $data->tags) ? [VaultItemChangeEvent::FIELD_TAGS] : []);
                     if ($canOrganise) {
                         if ($scope !== null) {
                             $item->setCatalogueHidden($data->catalogueHidden);
@@ -847,7 +853,7 @@ final class VaultManageController extends AbstractController
         $folder = $this->findFolderOr404($id);
         $this->denyUnlessFolderAccess($folder, VaultAccessAction::Delete);
         // 1.20: the items leave the folder and the folder goes to the trash in one transaction.
-        $detached = $this->inWriteUnit(fn (): int => $this->trashService->moveFolderToTrash($folder));
+        $detached = $this->inWriteUnit(fn (): int => $this->trashService->moveFolderToTrash($folder, $this->getUser()));
         $flashKey = $detached > 0 ? 'vault.flash.folder_trashed_items_detached' : 'vault.flash.folder_trashed';
         $this->addFlash('success', $this->translator->trans($flashKey, ['%count%' => $detached], 'NowoVaultBundle'));
 

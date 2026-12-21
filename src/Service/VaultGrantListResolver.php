@@ -9,6 +9,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultGrantListQueryEvent;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -23,6 +24,7 @@ final readonly class VaultGrantListResolver
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private bool $allowUnlistedGrantees = false,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -53,6 +55,7 @@ final readonly class VaultGrantListResolver
             $resource->getId(),
             $resource,
             $this->allowUnlistedGrantees,
+            $this->origins?->current(),
         );
         $this->eventDispatcher->dispatch($event, VaultEvents::GRANT_LIST_QUERY);
 

@@ -72,6 +72,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Services for API clients: `VaultClientItemsInterface`, `VaultClientFoldersInterface` and `VaultClientGrantsInterface`.
+  Every call has an origin and the owner key it expects, says "unknown" and "not allowed" apart only to a person who can
+  see the row, checks access again on the locked row, and applies the item form's password policy. `patch()` changes only
+  what it is given (`VaultItemPatch`); trash and restore can be repeated. No route, option or migration. See
+  [USAGE](USAGE.md#client-services-290).
+- `getClientOrigin()` on every event a client call can cause: the `VaultClientOrigin` of that call, or null.
+- `VaultItemChangeEvent::getChangedFields()`: the names of the fields a save changed, never a value.
+- The client services' `create()` and `restore()` take `allowSharedFolder` like `patch()`: an item created in a folder
+  with active grants, or restored into a folder that got grants while it was in the trash, is refused with
+  `VaultMoveSharesItemException` unless the caller allows it.
+
+### Changed
+
+- `FOLDER_CHANGED` (`renamed`, `trashed`, `restored`, `purged`) and `TAG_CHANGED` (`created`, scope tags) carry the id of
+  the acting user; it was null before.
+- `VaultItemCommandsInterface::move()` and the item edit page lock the target folder before the item, like the client
+  services. Two moves that cross no longer wait for each other until one of them fails with a lock conflict.
+- `DoctrineOrmVaultGrantRepository::findOne()` locks the grant's row (and a folder grant's folder) inside a transaction
+  and reads the row again from the database. See [UPGRADING](UPGRADING.md#to-290).
+- `TransientStorageFailure` is in the `@throws` of the client service interfaces.
+
+### Fixed
+
+- Granting the same permission to the same person or team twice failed with a unique constraint error on MySQL and
+  MariaDB. It is now a success (`VaultGrantResult::Unchanged`) with no second row and no event, on every database. A
+  grant that was revoked meanwhile is still created again.
+- A grant on a folder waits for an item that is being moved into the folder by the new client services, and the move
+  sees every grant given before it. The share page did not lock the folder.
+- `VaultRevealedValue` hides its value from `VarDumper` and `var_export()` too; only `print_r()` and `var_dump()` hid it
+  before. The bundle itself never dumped one. The object can no longer be cloned.
+- The documentation of `VaultPasswordPolicyResolverInterface` did not cover saves: a null policy means no rule on
+  save, and `health.policy` in the health report.
+- An item, folder or grant id that is not valid UTF-8 gave a database error on PostgreSQL in the 2.1 command ports; it is
+  now answered like an unknown id.
+
+### Security
+
+- Grantee ids are validated before the grant rules run: an id that is empty, longer than 128 characters, not valid
+  UTF-8 or holds a control character is refused with `grantee_not_allowed`. Before, such an id could be compared by the
+  rules in one form and stored by the database in another. Affects 1.16.0 to 2.8.x. Advisory: Low, after the 2.9.0
+  release.
+- Item titles, fields and tags, and folder names, are marked `#[\SensitiveParameter]` in the item and folder commands,
+  the item creator and updater, the tag and folder services and the payload cryptographers, and the closures of the
+  write units no longer capture them. With `zend.exception_ignore_args=Off`, the trace of an exception thrown by a
+  listener during a write could hold them. Affects 2.1.0 to 2.8.x.
+
 ## [2.8.0] - 2026-12-16
 
 ### Changed
