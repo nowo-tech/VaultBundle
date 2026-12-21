@@ -810,7 +810,10 @@ try {
   folder has active grants. Pass `allowSharedFolder: true` after the person agreed.
 - **Password policy.** A login password is checked like in the item form: the policy of the owner, when it has
   `enforceOnSave`. No policy, no rule.
-- **Trash and restore** of items and folders can be repeated: the second call gives the same answer and no event.
+- **Trash and restore** of items and folders can be repeated: the second call gives the same answer and no event. The
+  same grant twice answers `unchanged` and sends no event.
+- Call the services **outside** a transaction of yours. On MySQL and MariaDB (`REPEATABLE READ`) a transaction that
+  already read something does not see a grant that was given or withdrawn after that read.
 - **Folders and grants.** `VaultClientFoldersInterface` creates, renames, trashes and restores folders;
   `VaultClientGrantsInterface` lists, grants and revokes on **items** only.
 - As with the 2.1 ports, the role checks of the vault pages are yours to apply.

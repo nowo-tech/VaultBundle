@@ -40,7 +40,7 @@ use const DATE_ATOM;
  *
  * Since 1.16.0 {@see self::grantAs()} and {@see self::revokeAs()} are the entry points for the UI and for host flows
  * (access-request approvals): they re-check at the call that the actor may Share the resource (REQ-SEC-001), apply
- * the temporary-grant rules and emit the GRANT_* events. Writes are race-safe (conditional UPDATE / DELETE with an
+ * the temporary-grant rules and emit the GRANT_* events. Writes are race-safe (conditional DELETE with an
  * affected-rows check) with the Doctrine repository.
  */
 final readonly class VaultGrantService
@@ -272,6 +272,11 @@ final readonly class VaultGrantService
             }
 
             $this->refuse(VaultGrantRefusedException::WOULD_REPLACE_PERMANENT, $actorId, $existing->getResourceType(), $existing->getResourceId());
+        }
+
+        if ($permission === $previousPermission && $expiresAt?->format('Y-m-d H:i:s') === $previousExpiresAt?->format('Y-m-d H:i:s')) {
+            // The same grant again (2.9.0), compared as the column stores it: nothing to write and nothing to tell.
+            return [VaultGrantResult::Unchanged, $existing];
         }
 
         if ($this->grantRepository instanceof VaultGrantExpiryRepositoryInterface) {

@@ -89,6 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Granting the same permission to the same person or team twice failed with a unique constraint error on MySQL and
+  MariaDB. It is now a success (`VaultGrantResult::Unchanged`) with no second row and no event, on every database. A
+  grant that was revoked meanwhile is still created again.
+- A grant on a folder waits for an item that is being moved into the folder by the new client services, and the move
+  sees every grant given before it. The share page did not lock the folder.
 - `VaultRevealedValue` hides its value from `VarDumper` and `var_export()` too; only `print_r()` and `var_dump()` hid it
   before. The bundle itself never dumped one. The object can no longer be cloned.
 - The documentation of `VaultPasswordPolicyResolverInterface` did not cover saves: a null policy means no rule on

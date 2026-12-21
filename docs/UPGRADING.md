@@ -122,6 +122,13 @@ No configuration change and no migration.
 `TAG_CHANGED` for a new scope tag, had a null `getActorId()`. They now carry the id of the acting user. A listener that
 read null as "the system" must not do so for these kinds any more.
 
+**The same grant twice sends no event.** Granting what a person or team already has (same permission, same expiry)
+answers `VaultGrantResult::Unchanged` and sends no `GRANT_UPDATED`. Before, MySQL and MariaDB failed with a unique
+constraint error, and PostgreSQL and SQLite sent the event and answered `Updated`.
+
+**`VaultRevealedValue` cannot be cloned.** `clone` on it is now an error. Pass the object itself, or read its value with
+`get()`.
+
 ## To 2.8.0
 
 From **2.7.x**:

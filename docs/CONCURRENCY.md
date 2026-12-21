@@ -65,7 +65,7 @@ residual risks.
 | Item / folder purge (`purgeItem`, trash page) | One transaction: the resource and its grants (`purgeResourceWithGrants()`, 1.16) | Delete by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Folder create (manage and scope) | One flush (one row) | Insert | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Tag delete (`deleteTag`) | One flush (the tag; its links by cascade) | Delete by id, owner checked | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
-| Share / grant change / revoke (`shareItem`, `shareFolder`, `revoke*Grant`, `VaultGrantService`) | One statement each; a revoke of every grant of a resource in `wrapInTransaction()` | Unique `(resource_type, resource_id, grantee_type, grantee_id)` with insert-or-catch (a concurrent grant becomes an update); conditional update / delete by id (a grant purged meanwhile is inserted again once, a revoke that deleted nothing emits no event) | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
+| Share / grant change / revoke (`shareItem`, `shareFolder`, `revoke*Grant`, `VaultGrantService`) | One statement each; a grant on a folder in a transaction that locks the folder's row first (2.9.0); a revoke of every grant of a resource in `wrapInTransaction()` | Unique `(resource_type, resource_id, grantee_type, grantee_id)` with insert-or-catch (a concurrent grant becomes an update); an update reads the row again, never the number of updated rows (2.9.0): the same grant is `unchanged`, a grant purged meanwhile is inserted again once; conditional delete by id (a revoke that deleted nothing emits no event) | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Runtime configuration save (`VaultRuntimeConfigController`, `VaultRuntimeConfigWriter`) | One flush (the settings row) | Last write wins (one admin screen) | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Browser extension login / logout / token touch (`/api/vault/extension/*`) | One flush each (one token row) | Random token hash with a unique key; `last_used_at` touched at most once every five minutes | Lock conflict: 409 JSON `{"error", "code"}` + `X-Conflict-Code` |
 | Personal data erasure (`VaultPersonalDataEraser`) | One transaction **per chunk** (grants, items, folders, tags, user references); since 2.5.0, inside a transaction already open on the vault's connection (UserKit's erasure, your unit), every chunk **joins it** (no transaction or savepoint of its own) | Delete / update by id | Rethrown to the caller as it is (no HTTP route of the vault); a deadlock keeps its error code (no lost savepoint), the caller rolls back the whole erasure |
@@ -202,6 +202,9 @@ and is refused.
 - `tests/Integration/HostPorts/ConcurrentClientCallsDatabaseTest.php` (2.9.0, group `database`): a second process holds
   the row while a client call waits. A grant deleted, lowered or expired there no longer counts, a folder shared there
   stops the move, and of two patches with one token only one is saved.
+- `tests/Integration/HostPorts/ConcurrentGrantsDatabaseTest.php` (2.9.0, group `database`): a grant that meets the same
+  grant, a change or a revoke; a folder grant that meets a running move (the grant waits, or the move is refused); and
+  hundreds of grants, revokes and moves that cross in two processes without a deadlock.
 - `tests/E2E/VaultUserKitDatabaseTest.php` (2.5.0, group `database`): the vault erasure joins UserKit's transaction; a
   later failing eraser and a lock wait both leave every vault row and no open nesting level, the lock error is
   reported as such, and the retry erases everything.
