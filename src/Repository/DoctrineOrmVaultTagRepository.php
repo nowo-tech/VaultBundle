@@ -7,6 +7,7 @@ namespace Nowo\VaultBundle\Repository;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\VaultBundle\Entity\VaultTag;
+use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use SensitiveParameter;
 use SortDirection;
@@ -44,7 +45,7 @@ final readonly class DoctrineOrmVaultTagRepository implements VaultTagRepository
      */
     public function findById(string $id): ?VaultTag
     {
-        return $this->em()->find(VaultTag::class, $id);
+        return VaultRowLock::isReadableId($id) ? $this->em()->find(VaultTag::class, $id) : null;
     }
 
     /**

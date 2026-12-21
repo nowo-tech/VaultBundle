@@ -482,6 +482,44 @@ Requirements in [`../002-client-groundwork/spec.md`](../002-client-groundwork/sp
 | `Service/VaultClientGrantsInterface.php` | Item grants for a client (port) | FR-CLIENT-004 |
 | `Service/VaultClientGrants.php` | Item grants for a client | FR-CLIENT-004 |
 
+## Client API, read and reveal (2.10.0)
+
+Requirements in [`../003-client-read-reveal/spec.md`](../003-client-read-reveal/spec.md).
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `ClientApi/Contract/VaultClientContextPolicyInterface.php` | Host port: the vaults of a context | FR-API-004 |
+| `ClientApi/Contract/VaultClientPrincipalResolverInterface.php` | Host port: whose token it is | FR-API-001, FR-API-002 |
+| `ClientApi/Contract/VaultClientRecentCheckInterface.php` | Host port: the proof behind a check secret | FR-API-005 |
+| `ClientApi/Contract/VaultClientTokenRevokerInterface.php` | Host port: end a session | FR-API-002 |
+| `ClientApi/Contract/VaultModuleForbiddenException.php` | The vault is closed for this person | FR-API-002 |
+| `ClientApi/Model/VaultClientContext.php` | A context a person may choose | FR-API-004 |
+| `ClientApi/Model/VaultClientPrincipal.php` | Person, session and scopes, ids only | FR-API-002 |
+| `ClientApi/Model/VaultClientRecentCheck.php` | The stored proof | FR-API-005 |
+| `ClientApi/Model/VaultClientRequest.php` | What a host port learns about a request | FR-API-002 |
+| `ClientApi/Model/VaultClientVaults.php` | The vaults and features of a context | FR-API-004 |
+| `ClientApi/Storage/VaultClientTables.php` | Tables of the item limit: schema, rows, erasure, purge | FR-API-007, FR-API-009 |
+| `ClientApi/VaultClientApiController.php` | The eight actions | FR-API-006, FR-API-008 |
+| `ClientApi/VaultClientApiException.php` | A refusal: status and error code | FR-API-003 |
+| `ClientApi/VaultClientApiGuard.php` | The checks before an id is read | FR-API-002, FR-API-003, FR-API-005 |
+| `ClientApi/VaultClientApiListener.php` | Error answers, security headers, profiler off | FR-API-008 |
+| `ClientApi/VaultClientApiRouteLoader.php` | Route type `nowo_vault_client_api` | FR-API-001 |
+| `ClientApi/VaultClientBody.php` | Strict JSON bodies and query parameters | FR-API-008 |
+| `ClientApi/VaultClientBudget.php` | Requests a minute per address and session | FR-API-007 |
+| `ClientApi/VaultClientCheckSecret.php` | Makes, hashes and compares a check secret | FR-API-005 |
+| `ClientApi/VaultClientItemLimiter.php` | Different items a person opens, exact | FR-API-007 |
+| `ClientApi/VaultClientReader.php` | Lists and single items of a context | FR-API-003, FR-API-004 |
+| `ClientApi/VaultClientRequestId.php` | Id of a request | FR-API-008 |
+| `ClientApi/VaultClientSession.php` | What the guard found out, for one request | FR-API-002 |
+| `Command/PurgeClientItemUsesCommand.php` | `nowo:vault:client-api:purge` | FR-API-009 |
+| `DependencyInjection/Compiler/ClientApiPortsPass.php` | Checks the ports at build time | FR-API-001 |
+| `Event/VaultClientDeniedEvent.php` | A refused request of a known person | FR-API-003 |
+| `Event/VaultClientLimitReachedEvent.php` | One item too many | FR-API-007 |
+| `Event/VaultClientLoggedOutEvent.php` | A client signed out | FR-API-002 |
+| `Exception/VaultItemLimitReachedException.php` | The item limit refuses | FR-API-007 |
+| `Exception/VaultItemLimitUnavailableException.php` | The item could not be counted | FR-API-007 |
+| `Internal/ServerTime.php` | A date in the server's time zone | FR-API-010 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -517,6 +555,7 @@ Requirements in [`../002-client-groundwork/spec.md`](../002-client-groundwork/sp
 | Forms and views (REQ-TWIG-005 / REQ-UI-003) | 5 | 5 |
 | Scope route mounting and list toolbar (2.7.0) | 6 | 6 |
 | Client groundwork (2.9.0) | 18 | 18 |
-| **Total production sources** | **319** | **319** |
+| Client API, read and reveal (2.10.0) | 31 | 31 |
+| **Total production sources** | **350** | **350** |
 
-Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 319 (2026-12-21, 2.9.0, audit ZOF fixes).
+Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 350 (2026-12-21, 2.10.0).

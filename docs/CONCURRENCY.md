@@ -14,6 +14,7 @@ residual risks.
 - [Host options](#host-options)
 - [Retries](#retries)
 - [Item limits](#item-limits)
+- [Items opened through clients](#items-opened-through-clients)
 - [Tests and CI](#tests-and-ci)
 - [Residual risks](#residual-risks)
 
@@ -196,6 +197,37 @@ and is refused.
   committed (only a locking read sees rows committed after the transaction's first plain read). Two first creations
   of an owner both take the gap lock and deadlock instead: one answers 409 `CONFLICT_001` and its retry is counted.
 
+## Items opened through clients
+
+The limit of the client API (2.10.0) is exact on every database. It runs in its own short transaction on the vault's
+connection:
+
+1. `INSERT … ON CONFLICT DO NOTHING` (`INSERT IGNORE` on MySQL and MariaDB) makes the person's lock row, committed on its
+   own, so two first requests cannot fail each other.
+2. The first statement of the transaction is an `UPDATE` of that row. The uses are read only after it, so a request that
+   waited never counts from an old snapshot (`REPEATABLE READ`).
+3. The commit comes before the decryption, the audit and every call to your application.
+
+The erasure of a person deletes the lock row first, so it waits for a request that is counting and then deletes what that
+request saved too.
+
+The limit holds at every isolation level. Keep the default one: with `SERIALIZABLE` on MariaDB, or `REPEATABLE READ` or
+`SERIALIZABLE` as the session default on PostgreSQL, most parallel reveals of **one** person fail with 503.
+
+MariaDB 11.6.2 and later turn `innodb_snapshot_isolation` on: a transaction that waited for a row somebody else changed ends
+with error 1020 instead of going on. The limit does not depend on it, nor does an erasure in its own transaction. An
+erasure inside a transaction of your application that has already read something does: when a reveal of that person is
+being counted, it ends with error 1020, the whole transaction is lost, nothing is erased, and it can be repeated (MySQL
+and PostgreSQL erase correctly there). The other writes of the vault then answer `CONFLICT_001` or
+`TransientStorageFailure` more often, nothing is saved, and the request can be repeated.
+
+The server has then already dropped your transaction: check `isTransactionActive()` before you call `rollBack()`.
+
+A transaction that is already open, a lock timeout or any other storage error refuses the reveal (503). Do not call
+`VaultClientItemsInterface::reveal()` inside a transaction: with the API on it throws
+`VaultItemLimitUnavailableException`. The budgets of requests a minute are best effort in the cache, like the other
+budgets of the vault.
+
 ## Tests and CI
 
 - `tests/E2E/VaultConcurrencyDatabaseTest.php` (group `database`): two connections (a second connection of the test,
@@ -223,6 +255,9 @@ and is refused.
 - `tests/Integration/HostPorts/ConcurrentGrantsDatabaseTest.php` (2.9.0, group `database`): a grant that meets the same
   grant, a change or a revoke; a folder grant that meets a running move (the grant waits, or the move is refused); and
   hundreds of grants, revokes and moves that cross in two processes without a deadlock.
+- `tests/Integration/ClientApi/ClientApiLimitDatabaseTest.php` (2.10.0, group `database`): of thirty first requests of a
+  person in thirty processes exactly twenty are counted; a request that waited counts what the other one saved; a lock
+  that never comes refuses.
 - `tests/E2E/VaultUserKitDatabaseTest.php` (2.5.0, group `database`): the vault erasure joins UserKit's transaction; a
   later failing eraser and a lock wait both leave every vault row and no open nesting level, the lock error is
   reported as such, and the retry erases everything.
@@ -231,11 +266,14 @@ and is refused.
   tracking pass, the write unit (`VaultWriteUnitKernelTest`, including a unit that leaves the application's pending
   changes pending) and the deferred notifications.
 - CI job **Databases on MySQL 8.4 / MariaDB 11.4 / PostgreSQL 16 - DBAL 3 / 4** (`--fail-on-skipped`) is a required
-  check, with the **Dependency floor** job (lowest nowo-tech/transaction-* versions, demo lock).
+  check, with the **Dependency floor** job (lowest nowo-tech/transaction-* versions, demo lock). The same job runs on
+  MariaDB 11.8 (2.10.0), where `innodb_snapshot_isolation` is on.
 - Locally: `make test-with-db DB=mysql`, `DB=mariadb`, `DB=postgres`.
 
 ## Residual risks
 
+- **Purge of the uses of the client API.** It takes no lock row, so on MySQL and MariaDB a purge that runs at the same time
+  as erasures or reveals can end in a deadlock; all of them fail closed and can be repeated, and it runs once a day.
 - **Key rotation with writers running.** `nowo:vault:reencrypt` reads a batch, re-encrypts it and writes it
   back without a row lock: an item saved by a user between the read and the write of its batch would get its previous
   payload back. Run the rotation in a maintenance window, as [ENCRYPTION-KEY-ROTATION.md](ENCRYPTION-KEY-ROTATION.md)

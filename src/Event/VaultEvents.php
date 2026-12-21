@@ -147,4 +147,19 @@ final class VaultEvents
      * ids and dates only, never the token or its hash.
      */
     public const EXTENSION_TOKEN_REVOKED = 'nowo_vault.extension_token_revoked';
+
+    /**
+     * The client API refused a known person (2.10.0, {@see VaultClientDeniedEvent}).
+     */
+    public const CLIENT_DENIED = 'nowo_vault.client_denied';
+
+    /**
+     * A person asked for one item too many through API clients (2.10.0, {@see VaultClientLimitReachedEvent}).
+     */
+    public const CLIENT_LIMIT_REACHED = 'nowo_vault.client_limit_reached';
+
+    /**
+     * A client signed out (2.10.0, {@see VaultClientLoggedOutEvent}).
+     */
+    public const CLIENT_LOGGED_OUT = 'nowo_vault.client_logged_out';
 }

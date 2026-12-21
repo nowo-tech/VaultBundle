@@ -112,8 +112,7 @@ As a client on a bad connection, I send the same call twice and get the same ans
 ## Open points
 
 - **Grant expiry and time zones** (audit ZOF-I3, since 1.16.0): `expiresAt` is stored by its wall clock, so a date in
-  another zone than the server's ends early or late. To settle before 2.10.0 accepts dates from clients: convert to the
-  server's zone in `grantAs()`.
+  another zone than the server's ended early or late. Closed in 2.10.0: `grantAs()` converts to the server's zone.
 - **Scope membership under the lock** (audit ZOF-I7): the per-request memo of scope membership is not read again under
   the lock; see CONCURRENCY.
 

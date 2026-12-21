@@ -10,6 +10,7 @@ use DateTimeInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use LogicException;
+use Nowo\VaultBundle\ClientApi\Storage\VaultClientTables;
 use Nowo\VaultBundle\Doctrine\VaultExtensionTokenTable;
 use Nowo\VaultBundle\Dto\VaultErasureResult;
 use Nowo\VaultBundle\Entity\VaultExtensionToken;
@@ -60,6 +61,7 @@ final readonly class VaultPersonalDataExporter implements VaultPersonalDataExpor
         'scope_items_anonymised'    => 'scope_items_created',
         'scope_folders_anonymised'  => 'scope_folders_created',
         'extension_tokens'          => 'extension_tokens',
+        'client_item_uses'          => 'client_item_uses',
     ];
 
     /** Resource ids per grant query. */
@@ -78,6 +80,8 @@ final readonly class VaultPersonalDataExporter implements VaultPersonalDataExpor
         private ?VaultUserReferenceResolverInterface $users = null,
         /** 1.18.0 (NC-1): token rows through raw SQL while the entity is not mapped. */
         private ?VaultExtensionTokenTable $tokenTable = null,
+        /** 2.10.0: the tables of the client API's limits, also when they are only left from an earlier configuration. */
+        private ?VaultClientTables $clientTables = null,
     ) {
     }
 
@@ -86,7 +90,7 @@ final readonly class VaultPersonalDataExporter implements VaultPersonalDataExpor
      * scope_items_created, scope_folders_created (2.5.0), extension_tokens. Every erasure step has its section
      * ({@see self::ERASURE_SECTIONS}).
      *
-     * @return array{user_id: string, items: list<array<string, mixed>>, folders: list<array<string, mixed>>, tags: list<array<string, mixed>>, grants_received: list<array<string, mixed>>, grants_given: list<array<string, mixed>>, grants_on_personal: list<array<string, mixed>>, scope_items_created: list<array<string, mixed>>, scope_folders_created: list<array<string, mixed>>, extension_tokens: list<array<string, mixed>>}
+     * @return array{user_id: string, items: list<array<string, mixed>>, folders: list<array<string, mixed>>, tags: list<array<string, mixed>>, grants_received: list<array<string, mixed>>, grants_given: list<array<string, mixed>>, grants_on_personal: list<array<string, mixed>>, scope_items_created: list<array<string, mixed>>, scope_folders_created: list<array<string, mixed>>, extension_tokens: list<array<string, mixed>>, client_item_uses: list<array{item_id: string, kind: string, used_at: string}>}
      */
     public function export(string $userId): array
     {
@@ -109,6 +113,8 @@ final readonly class VaultPersonalDataExporter implements VaultPersonalDataExpor
             // 1.18.0 (NC-1): when the entity is not mapped (database.conditional_mapping, extension off), the rows an
             // earlier release left are read from the table.
             'extension_tokens' => $em->getMetadataFactory()->isTransient(VaultExtensionToken::class) ? $this->unmappedTokens($em, $userId) : $this->rows($em, 'SELECT t.createdAt AS created_at, t.expiresAt AS expires_at, t.lastUsedAt AS last_used_at FROM ' . VaultExtensionToken::class . ' t WHERE t.user = :user ORDER BY t.createdAt ASC', ['user' => $who], 't.user', $userId),
+            // 2.10.0: which items the person opened through API clients in the last day (ids and times).
+            'client_item_uses' => $this->clientTables?->rowsOf($em->getConnection(), $userId) ?? [],
         ];
     }
 

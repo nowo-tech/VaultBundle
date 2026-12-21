@@ -86,13 +86,14 @@ The screenshot at the top of this README comes from this demo (fixture data only
 - [GitHub Actions CI requirements](docs/GITHUB_CI.md)
 - [PSR evaluation (REQ-CS-007)](docs/PSR.md)
 - [Browser extension](docs/BROWSER-EXTENSION.md)
+- [Client API](docs/USAGE.md#client-api-2100) for native clients ([OpenAPI](docs/openapi/vault-client-v1.yaml)): read and open items with a bearer token, off by default
 - [Encryption key rotation](docs/ENCRYPTION-KEY-ROTATION.md)
 - [Access control & read-only events](docs/examples/AccessControl.md)
 - [Demo with FrankenPHP](docs/DEMO-FRANKENPHP.md)
 
 ## Tests and coverage
 
-- **PHP: 100%** (9171/9171 statements, 10646/10646 elements of `src/`, PHPUnit unit + integration + kernel E2E suites; only `src/Resources` — Twig, translations, config, built assets — is outside the measure). Gate: `make test-coverage-100` / CI fail below 100%.
+- **PHP: 100%** (10136/10136 statements, 11773/11773 elements of `src/`, PHPUnit unit + integration + kernel E2E suites; only `src/Resources` — Twig, translations, config, built assets — is outside the measure). Gate: `make test-coverage-100` / CI fail below 100%.
 - **TS/JS: 99.79%** lines (493/494; 96.33% branches) over every TypeScript source of `src/Resources/assets/src` and `extension/src` (Vitest + jsdom). Gate: thresholds in `vitest.config.ts` (lines 98%), enforced by `pnpm run test:coverage` locally and in CI.
 - **Python:** N/A (no Python code).
 

@@ -164,6 +164,10 @@ final class GrantRulesTest extends TestCase
         $service = $this->service();
         $this->assertRefused(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, fn (): VaultGrantResult => $service->grantAs($this->grantee, VaultResourceType::Item, $this->item->getId(), GranteeType::User, '3', VaultPermission::Read));
         $this->assertRefused(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, fn (): VaultGrantResult => $service->grantAs($this->owner, VaultResourceType::Item, 'unknown', GranteeType::User, '3', VaultPermission::Read));
+        foreach ([[VaultResourceType::Item, $this->item->getId()], [VaultResourceType::Folder, $this->folder->getId()]] as [$type, $id]) {
+            // 2.10.0 (audit ZOK-I6): found by the database, but not the id the grant would work with.
+            $this->assertRefused(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, fn (): VaultGrantResult => $service->grantAs($this->owner, $type, strtoupper($id), GranteeType::User, '3', VaultPermission::Read));
+        }
         $this->item->markDeleted();
         $this->assertRefused(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, fn (): VaultGrantResult => $this->grantAs($service, VaultPermission::Read));
     }
@@ -458,7 +462,7 @@ final class GrantRulesTest extends TestCase
     private function items(): VaultItemRepositoryInterface
     {
         $items = $this->createMock(VaultItemRepositoryInterface::class);
-        $items->method('findById')->willReturnCallback(fn (string $id): ?VaultItem => match ($id) {
+        $items->method('findById')->willReturnCallback(fn (string $id): ?VaultItem => match (strtolower($id)) { // as MySQL and MariaDB compare it
             $this->item->getId()      => $this->item,
             $this->scopeItem->getId() => $this->scopeItem,
             default                   => null,
@@ -470,7 +474,7 @@ final class GrantRulesTest extends TestCase
     private function folders(): VaultFolderRepositoryInterface
     {
         $folders = $this->createMock(VaultFolderRepositoryInterface::class);
-        $folders->method('findById')->willReturnCallback(fn (string $id): ?VaultFolder => $id === $this->folder->getId() ? $this->folder : null);
+        $folders->method('findById')->willReturnCallback(fn (string $id): ?VaultFolder => strtolower($id) === $this->folder->getId() ? $this->folder : null);
 
         return $folders;
     }

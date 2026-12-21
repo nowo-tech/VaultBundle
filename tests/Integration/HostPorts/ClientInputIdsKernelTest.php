@@ -13,6 +13,10 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultGrantRefusedException;
+use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
+use Nowo\VaultBundle\Repository\VaultGrantRepositoryInterface;
+use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
+use Nowo\VaultBundle\Repository\VaultTagRepositoryInterface;
 use Nowo\VaultBundle\Service\VaultGrantService;
 use Nowo\VaultBundle\Tests\App\VariantKernel;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -131,6 +135,31 @@ final class ClientInputIdsKernelTest extends KernelTestCase
                 $this->assertThrows(VaultAccessDeniedException::class, $run, $method . ' ' . $index);
             }
         }
+    }
+
+    /**
+     * 2.10.0 (audit ZOF-v-I4): the repositories themselves. PostgreSQL refuses such an id with an error, and a failed
+     * statement ends the transaction it runs in.
+     */
+    #[Test]
+    #[DataProvider('variants')]
+    public function theRepositoriesKnowNoIdThatIsNotUtf8(string $variant): void
+    {
+        $this->bootClientVariant($variant);
+        $item       = $this->items()->create($this->ref('alice'), VaultItemType::Login, 'T', self::PAYLOAD, null, ['work']);
+        $connection = self::hostManager($this->container)->getConnection();
+        $connection->beginTransaction();
+        foreach ([VaultItemRepositoryInterface::class, VaultFolderRepositoryInterface::class, VaultTagRepositoryInterface::class, VaultGrantRepositoryInterface::class] as $port) {
+            $rows = $this->container->get($port);
+            assert($rows instanceof VaultItemRepositoryInterface || $rows instanceof VaultFolderRepositoryInterface || $rows instanceof VaultTagRepositoryInterface || $rows instanceof VaultGrantRepositoryInterface);
+            foreach (["\xff", $item->id . "\xff", "\xc3", $item->id . "\0", ''] as $id) {
+                self::assertNull($rows->findById($id), $port);
+            }
+        }
+        $rows = $this->container->get(VaultItemRepositoryInterface::class);
+        assert($rows instanceof VaultItemRepositoryInterface);
+        self::assertSame($item->id, $rows->findById($item->id)?->getId(), 'the transaction still works');
+        $connection->commit();
     }
 
     #[Test]

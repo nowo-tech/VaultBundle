@@ -10,6 +10,7 @@ use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultEvents;
+use Nowo\VaultBundle\Exception\VaultGrantRefusedException;
 use Nowo\VaultBundle\Repository\VaultGrantExpiryRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultGrantRepositoryInterface;
 use Nowo\VaultBundle\Service\VaultGrantResult;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 use function assert;
+use function strtoupper;
 
 /**
  * 2.9.0: the same grant twice. MySQL and MariaDB count an UPDATE that changes nothing as 0 rows, which the vault read as
@@ -35,6 +37,31 @@ final class RepeatedGrantKernelTest extends KernelTestCase
     protected static function getKernelClass(): string
     {
         return VariantKernel::class;
+    }
+
+    /**
+     * 2.10.0 (audit ZOK-I6): MySQL and MariaDB find the item by an id in capitals. The grant would be stored with that
+     * spelling, give no access, and the host's policy would have been asked about it.
+     */
+    #[Test]
+    public function theServiceTakesTheExactIdOnly(): void
+    {
+        $this->bootClientVariant('private_relation_new_worker');
+        $item    = $this->items()->create($this->ref('alice'), VaultItemType::SecureNote, 'N', ['content' => 'x']);
+        $folder  = $this->folders()->create($this->ref('alice'), 'F');
+        $service = $this->container->get(VaultGrantService::class);
+        assert($service instanceof VaultGrantService);
+        $this->events = [];
+        foreach ([[VaultResourceType::Item, $item->id], [VaultResourceType::Folder, $folder->id]] as [$type, $id]) {
+            try {
+                $service->grantAs($this->users['alice'], $type, strtoupper($id), GranteeType::Team, 'team-9', VaultPermission::Read);
+                self::fail('It was granted.');
+            } catch (VaultGrantRefusedException $refused) {
+                self::assertSame(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, $refused->getReason());
+            }
+        }
+        self::assertSame([], $this->eventsNamed(VaultEvents::GRANT_POLICY_CHECK));
+        self::assertSame(0, (int) self::hostManager($this->container)->getConnection()->fetchOne('SELECT COUNT(*) FROM vault_grants'));
     }
 
     /**

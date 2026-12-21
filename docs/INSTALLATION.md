@@ -10,6 +10,7 @@
 - [Security firewall](#security-firewall)
 - [Assets](#assets)
 - [Browser extension (optional)](#browser-extension-optional)
+- [Client API (optional)](#client-api-optional)
 - [Demo](#demo)
 - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
 
@@ -114,6 +115,32 @@ php bin/console nowo:vault:extension-tokens:purge
 ```
 
 See [Browser extension](BROWSER-EXTENSION.md) and [Configuration](CONFIGURATION.md#browser-extension).
+
+## Client API (optional)
+
+For native clients (2.10.0). Import its routes, keep the session firewall away from them, and create the migration for
+its two tables:
+
+```yaml
+# config/routes/nowo_vault_client_api.yaml
+nowo_vault_client_api:
+    resource: .
+    type: nowo_vault_client_api
+```
+
+```yaml
+# config/packages/security.yaml
+security:
+    firewalls:
+        vault_client_api:          # before your main firewall
+            pattern: ^/api/vault/v1
+            security: false        # the vault checks the bearer token itself
+```
+
+With a `prefix` on the import, change the pattern too. The answers keep their security headers and stay out of the
+profiler.
+
+Then follow [Client API](USAGE.md#client-api-2100) and the [configuration](CONFIGURATION.md#client-api-client_api).
 
 ## Demo
 

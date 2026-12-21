@@ -53,6 +53,7 @@ final class ClientOriginOnEventsTest extends TestCase
 {
     /** Events that carry the origin of a client call. */
     private const WITH_ORIGIN = [
+        'VaultClientDeniedEvent', 'VaultClientLimitReachedEvent', 'VaultClientLoggedOutEvent',
         'VaultFieldRevealCheckEvent', 'VaultFolderAccessCheckEvent', 'VaultFolderChangeEvent', 'VaultGrantChangeEvent',
         'VaultGrantListQueryEvent', 'VaultGrantPolicyCheckEvent', 'VaultHealthAccessCheckEvent', 'VaultItemAccessCheckEvent',
         'VaultItemChangeEvent', 'VaultItemCreateCheckEvent', 'VaultItemListQueryEvent', 'VaultItemListResultEvent',

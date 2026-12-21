@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.10.0](#to-2100)
 - [To 2.9.0](#to-290)
 - [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
@@ -107,6 +108,43 @@
 - [To 1.4.0](#to-140)
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
+
+## To 2.10.0
+
+From **2.9.x**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
+
+No configuration change. No migration unless you turn the new client API on.
+
+**Client API (opt-in).** With `client_api.principal_resolver` set, `{table_prefix}_client_limit_locks` and
+`{table_prefix}_client_item_uses` are part of the schema of the vault's entity manager. Create the migration
+(`doctrine:migrations:diff`) and run it **before** you deploy the configuration: without the tables every reveal answers
+503. If you turn the API off later, Doctrine proposes to drop them. Until you do, the personal-data export and erasure
+still cover their rows.
+
+With the API on, your own calls of `VaultClientItemsInterface::reveal()` count for the same item limit. They can throw
+`VaultItemLimitReachedException` and `VaultItemLimitUnavailableException`, the second one always inside a transaction of
+yours. With the API off nothing changes.
+
+**Expiry of temporary grants.** `grantAs()`, the grant ports and the client services now convert `expiresAt` to the
+server's time zone (`date_default_timezone_get()`). If you always passed dates in that zone, nothing changes. If you passed
+another zone and corrected the difference yourself, remove that correction. Grants already stored keep the wall clock they
+were stored with: check the open ones if your code passed dates of another zone. As before, the columns hold no zone, so
+in a zone with summer time the hour that is repeated in autumn is ambiguous by one hour; run the server in UTC to avoid it.
+
+**Ids in `grantAs()`.** On MySQL and MariaDB an id in other letter case is now refused (`VaultGrantRefusedException`,
+`actor_cannot_share`). Pass the id as the item or folder gives it.
+
+**A nested boundary inside a write.** `kernel.reset`, a nested main request or a console command inside a vault write no
+longer drops the vault's entity manager at once, but when the write ends. Nothing to do.
+
+**`VaultErasureResult`** has a new last member, `clientItemUses`, and `toArray()` a new key, `client_item_uses`. The
+export has a new section with the same name.
+
+**`VaultBrowserExtensionAuthEvent`** throws when it is serialized. Do not send it to a queue: it holds a password.
 
 ## To 2.9.0
 

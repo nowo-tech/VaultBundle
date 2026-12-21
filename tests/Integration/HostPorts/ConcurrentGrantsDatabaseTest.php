@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Integration\HostPorts;
 
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\VaultBundle\Dto\VaultItemPatch;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultItemType;
@@ -15,6 +16,7 @@ use Nowo\VaultBundle\Service\VaultGrantResult;
 use Nowo\VaultBundle\Tests\App\VariantKernel;
 use Nowo\VaultBundle\Tests\Support\ConcurrentGrants;
 use Nowo\VaultBundle\Tests\Support\ConcurrentWriter;
+use Nowo\VaultBundle\View\VaultGrantView;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -81,7 +83,16 @@ final class ConcurrentGrantsDatabaseTest extends KernelTestCase
         $this->events = [];
         $writer       = ConcurrentWriter::start($this->url, [...($itemLocked ? [['UPDATE vault_items SET title = ? WHERE id = ?', ['Held', $item->id]]] : []), [$statement, [$grant->id]]], 1.5);
         $start        = microtime(true);
-        $result       = $this->clientGrants()->grantItem($this->call('alice'), $this->own('alice'), $item->id, GranteeType::Team, 'team-9', VaultPermission::Write);
+        $call         = fn (): VaultGrantView => $this->clientGrants()->grantItem($this->call('alice'), $this->own('alice'), $item->id, GranteeType::Team, 'team-9', VaultPermission::Write);
+        try {
+            $result = $call();
+        } catch (TransientStorageFailure $e) {
+            // MariaDB 11.6.2 and later refuse a row that changed while the statement waited: nothing is written, and
+            // the repeated call decides on the row as committed.
+            self::assertTrue($this->hasSnapshotIsolation(), 'only there: ' . $e->getMessage());
+            self::assertSame(0, $this->changeCount());
+            $result = $call();
+        }
         self::assertGreaterThan(0.5, microtime(true) - $start, 'waited for the other connection');
         self::assertSame(0, $writer->finish());
 

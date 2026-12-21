@@ -28,6 +28,7 @@ All options under `nowo_vault` in `config/packages/nowo_vault.yaml`.
 - [Catalogue (`catalogue`)](#catalogue-catalogue)
 - [SearchKit group (`search_kit`)](#searchkit-group-search_kit)
 - [Reveal (`reveal`)](#reveal-reveal)
+- [Client API (`client_api`)](#client-api-client_api)
 - [Password health (`health`)](#password-health-health)
 - [Decrypted personal export (`export`)](#decrypted-personal-export-export)
 - [Standard Symfony host](#standard-symfony-host)
@@ -386,6 +387,7 @@ When `enabled: true`, Doctrine creates/uses `{table_prefix}_settings` (default `
 | `team_membership_resolver` | DI service id |
 | `routes`, `web_ui.*`, `dashboard_route`, `firewall` | Routing and UI bootstrap |
 | `security.*_roles` | Role lists (not `access_checker`) |
+| `client_api.*` | DI service ids, routes and tables |
 
 When storing `encryption_key` in the database, install `nowo-tech/doctrine-encrypt-bundle` and configure a bootstrap Halite/Defuse key (`DOCTRINE_ENCRYPT_KEY` or secret file). The column `vault_settings.encryption_key` is encrypted at rest via `#[Encrypted]`. Without that bundle the key is **not** stored in the database: `VaultRuntimeConfigWriter` refuses it, the runtime config screen shows a warning, and `nowo:vault:reencrypt --persist-new-key` exits before re-encrypting.
 
@@ -644,6 +646,42 @@ SearchKit leaves it out while `nowo_search_kit.recent.enabled` is true and `rece
 | `reveal.rate_limit.cache_pool` | `cache.app` | PSR-6 pool shared by all workers (not an array pool) |
 
 Over a limit the route answers 429 with `Retry-After`, logs a warning and dispatches `REVEAL_THROTTLED`.
+
+## Client API (`client_api`)
+
+The API for native clients (2.10.0). Nothing is registered until `principal_resolver` is set. How to use it:
+[USAGE](USAGE.md#client-api-2100).
+
+```yaml
+nowo_vault:
+    client_api:
+        principal_resolver: App\Vault\ClientPrincipals
+        context_policy: App\Vault\ClientContexts
+        context_header: X-Org-Id
+        token_revoker: App\Vault\ClientTokens
+        recent_check: App\Vault\ClientChecks
+        reveal: true
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `client_api.principal_resolver` | `null` | Service implementing `VaultClientPrincipalResolverInterface`: whose token is this. Turns the API on |
+| `client_api.context_policy` | `null` | Service implementing `VaultClientContextPolicyInterface`: the vaults of a context. Required with the resolver |
+| `client_api.context_header` | `X-Vault-Context` | Request header with the context key |
+| `client_api.token_revoker` | `null` | Service implementing `VaultClientTokenRevokerInterface`, for `POST /logout`. It must end a session by its token alone: the principal can be null. Without it the token lives until it expires, and `/me` says so |
+| `client_api.recent_check` | `null` | Service implementing `VaultClientRecentCheckInterface`: the proof behind a check secret. Required by `reveal` |
+| `client_api.recent_check_max_age` | `600` | Seconds a proof is good for, 60 to 1800. Use never extends it |
+| `client_api.reveal` | `false` | Clients can open values. With `true` you also state that your application audits reveals (`ITEM_REVEALED`, `ITEM_COPIED`); the vault cannot detect a missing listener |
+| `client_api.item_limits.read.hour` / `.day` | `20` / `60` | Different items one person opens through clients. Exact. Can be changed, not turned off |
+| `client_api.budgets.invalid_token` | `60` | Requests a minute without a valid token, per IPv4 address or IPv6 /64 network |
+| `client_api.budgets.token` | `120` | Requests a minute per session |
+| `client_api.budgets.cache_pool` | `cache.app` | PSR-6 pool shared by all workers (not an array pool) |
+
+A missing service, one that does not implement its interface, or a switch without what it needs fails the build. The
+limits of [`reveal.rate_limit`](#reveal-reveal) and `security.secret_access_rate_limit` count client reveals too.
+Behind a proxy set `framework.trusted_proxies`, or every client has the address of the proxy.
+
+`nowo:vault:client-api:purge` deletes the uses older than a day of people who stopped using a client. Run it once a day.
 
 ## Password health (`health`)
 

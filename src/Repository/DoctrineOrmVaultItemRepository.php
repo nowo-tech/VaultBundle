@@ -9,7 +9,9 @@ use Doctrine\ORM\Tools\Pagination\Paginator;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\VaultBundle\Entity\VaultFolder;
 use Nowo\VaultBundle\Entity\VaultItem;
+use Nowo\VaultBundle\Entity\VaultTag;
 use Nowo\VaultBundle\Enum\VaultItemType;
+use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use SortDirection;
 
@@ -17,6 +19,7 @@ use function array_fill_keys;
 use function count;
 use function iterator_to_array;
 use function max;
+use function str_replace;
 
 /**
  * Doctrine ORM repository of vault items.
@@ -60,7 +63,7 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
      */
     public function findById(string $id): ?VaultItem
     {
-        return $this->em()->find(VaultItem::class, $id);
+        return VaultRowLock::isReadableId($id) ? $this->em()->find(VaultItem::class, $id) : null;
     }
 
     /**
@@ -508,6 +511,77 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
         $items = iterator_to_array($paginator, false);
 
         return ['items' => $items, 'total' => count($paginator)];
+    }
+
+    /**
+     * The ids of the active items of one personal vault or one scope for a list of the client API (2.10.0), newest change
+     * first. {@see clientItems()} loads them, a few at a time.
+     *
+     * @internal
+     *
+     * @param object|null $creator the personal owner, or null for a scope
+     * @param string|null $search a part of the title and, in a personal vault, of a tag name; never a pattern
+     *
+     * @return list<string>
+     */
+    public function clientIds(?object $creator, ?string $scope, ?string $folderId, ?string $tagId, ?VaultItemType $type, ?string $search, int $limit): array
+    {
+        $qb = $this->em()->createQueryBuilder()
+            ->select('i.id')
+            ->from(VaultItem::class, 'i')
+            ->where('i.deletedAt IS NULL')
+            ->orderBy('i.updatedAt', SortDirection::Descending)
+            ->addOrderBy('i.id', SortDirection::Ascending)
+            ->setMaxResults($limit);
+        if ($creator !== null) {
+            $qb->andWhere('i.creator = :creator')->andWhere('i.ownerScope IS NULL')->setParameter('creator', $this->userParameter($creator));
+        } else {
+            $qb->andWhere('i.ownerScope = :scope')->setParameter('scope', $scope);
+        }
+        if ($folderId !== null) {
+            $qb->andWhere('i.folder = :folderId')->setParameter('folderId', $folderId);
+        }
+        if ($tagId !== null) {
+            $qb->innerJoin('i.tags', 'ft')->andWhere('ft.id = :tagId')->setParameter('tagId', $tagId);
+        }
+        if ($type instanceof VaultItemType) {
+            $qb->andWhere('i.itemType = :type')->setParameter('type', $type);
+        }
+        if ($search !== null) {
+            $title = "LOWER(i.title) LIKE :q ESCAPE '!'";
+            $qb->andWhere($creator === null ? $title : '(' . $title . ' OR EXISTS (SELECT st.id FROM ' . VaultTag::class . " st WHERE st MEMBER OF i.tags AND LOWER(st.name) LIKE :q ESCAPE '!'))")
+                ->setParameter('q', '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)) . '%');
+        }
+
+        /** @var list<string> $ids */
+        $ids = $qb->getQuery()->getSingleColumnResult();
+
+        return $ids;
+    }
+
+    /**
+     * The items with these ids that are still active, with their tags, in the order of the ids (2.10.0).
+     *
+     * @internal
+     *
+     * @param list<string> $ids
+     *
+     * @return list<VaultItem>
+     */
+    public function clientItems(array $ids): array
+    {
+        /** @var array<string, VaultItem> $items */
+        $items = $this->em()->createQueryBuilder()
+            ->select('i', 't')
+            ->from(VaultItem::class, 'i', 'i.id')
+            ->leftJoin('i.tags', 't')
+            ->where('i.deletedAt IS NULL')
+            ->andWhere('i.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter(array_map(static fn (string $id): ?VaultItem => $items[$id] ?? null, $ids)));
     }
 
     /**

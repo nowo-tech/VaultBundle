@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Service;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use InvalidArgumentException;
 use Nowo\TransactionContract\TransientStorageFailure;
+use Nowo\VaultBundle\ClientApi\VaultClientItemLimiter;
 use Nowo\VaultBundle\Doctrine\VaultWriteUnit;
 use Nowo\VaultBundle\Dto\VaultItemFormData;
 use Nowo\VaultBundle\Dto\VaultItemPatch;
@@ -22,7 +24,10 @@ use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultInvalidFieldsException;
 use Nowo\VaultBundle\Exception\VaultItemChangedException;
+use Nowo\VaultBundle\Exception\VaultItemLimitReachedException;
+use Nowo\VaultBundle\Exception\VaultItemLimitUnavailableException;
 use Nowo\VaultBundle\Exception\VaultMoveSharesItemException;
+use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
 use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultClientInput;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
@@ -31,6 +36,7 @@ use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Internal\VaultViews;
 use Nowo\VaultBundle\Security\VaultPasswordPolicyResolverInterface;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
+use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\Support\VaultItemEditToken;
 use Nowo\VaultBundle\Support\VaultPasswordRules;
 use Nowo\VaultBundle\Support\VaultRevealedValue;
@@ -84,6 +90,8 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         private ?VaultScopeItemLister $scopeItems = null,
         private ?VaultPasswordPolicyResolverInterface $passwordPolicies = null,
         private ?ClockInterface $clock = null,
+        /** 2.10.0: the exact item limit of the client API, only when the API is on. */
+        private ?VaultClientItemLimiter $itemLimiter = null,
     ) {
     }
 
@@ -124,12 +132,54 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         // No row lock and no write unit: the audit event is sent at once and must not roll back with anything.
         return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $itemId, $field, $purpose): VaultRevealedValue {
             $item = $this->visibleItem($user, $ownerKey, $itemId, false);
-            if (!in_array($purpose, [VaultItemRevealedEvent::PURPOSE_REVEAL, VaultItemRevealedEvent::PURPOSE_COPY], true)) {
-                throw new InvalidArgumentException('Unknown vault reveal purpose.');
-            }
+            self::requirePurpose($purpose);
 
-            return $this->revealer->reveal($user, $item, $field, $purpose);
+            return $this->revealer->reveal($user, $item, $field, $purpose, $this->countRead($user, $itemId));
         });
+    }
+
+    /**
+     * Every field of the item that is not secret, together (2.10.0). One request for the limits and the audit.
+     *
+     * @throws VaultAccessDeniedException when the item is unknown, of another owner, trashed or not visible
+     * @throws VaultRevealRefusedException when no field may be shown, a limit is spent or the audit failed
+     * @throws VaultDecryptionFailedException
+     * @throws VaultItemLimitReachedException
+     * @throws VaultItemLimitUnavailableException
+     *
+     * @return HiddenInput<non-empty-array<string, list<string>|string>> field name => value
+     *
+     * @internal
+     */
+    public function revealDetails(VaultClientCall $call, string $ownerKey, string $itemId, string $purpose): HiddenInput
+    {
+        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $itemId, $purpose): HiddenInput {
+            $item = $this->visibleItem($user, $ownerKey, $itemId, false);
+            self::requirePurpose($purpose);
+
+            return $this->revealer->revealDetails($user, $item, $purpose, $this->countRead($user, $itemId));
+        });
+    }
+
+    private static function requirePurpose(string $purpose): void
+    {
+        if (!in_array($purpose, [VaultItemRevealedEvent::PURPOSE_REVEAL, VaultItemRevealedEvent::PURPOSE_COPY], true)) {
+            throw new InvalidArgumentException('Unknown vault reveal purpose.');
+        }
+    }
+
+    /**
+     * Counts the item in the person's limit, right before it is decrypted.
+     *
+     * @return Closure(): void|null
+     */
+    private function countRead(UserInterface $user, string $itemId): ?Closure
+    {
+        $limiter = $this->itemLimiter;
+
+        return $limiter instanceof VaultClientItemLimiter
+            ? static fn () => $limiter->take((string) UserIdResolver::getId($user), $itemId)
+            : null;
     }
 
     public function create(

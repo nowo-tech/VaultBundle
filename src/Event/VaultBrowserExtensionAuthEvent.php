@@ -5,23 +5,33 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Event;
 
 use Nowo\VaultBundle\BrowserExtension\VaultBrowserExtensionAuthResult;
+use Nowo\VaultBundle\Internal\HiddenInput;
+use SensitiveParameter;
 use Symfony\Contracts\EventDispatcher\Event;
 
 /**
  * Dispatched before the default authenticator runs.
  * Listeners may call setResult() to handle auth entirely (LDAP, 2FA, etc.).
+ *
+ * Since 2.10.0 the password is kept outside the properties: a dump, a cast or an export of the event does not show it, and
+ * the event cannot be serialized.
  */
 final class VaultBrowserExtensionAuthEvent extends Event
 {
     private ?VaultBrowserExtensionAuthResult $result = null;
+
+    /** @var HiddenInput<array{password: string}> */
+    private readonly HiddenInput $secret;
 
     /**
      * Creates the event for a browser extension login attempt.
      */
     public function __construct(
         private readonly string $username,
-        private readonly string $password,
+        #[SensitiveParameter]
+        string $password,
     ) {
+        $this->secret = new HiddenInput(['password' => $password]);
     }
 
     /**
@@ -37,7 +47,7 @@ final class VaultBrowserExtensionAuthEvent extends Event
      */
     public function getPassword(): string
     {
-        return $this->password;
+        return $this->secret->values()['password'];
     }
 
     /**

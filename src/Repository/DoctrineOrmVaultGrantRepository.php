@@ -17,6 +17,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
+use Nowo\VaultBundle\Internal\ServerTime;
 use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
@@ -251,7 +252,7 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
         $grants = $qb->where($resources)
             ->andWhere($grantees)
             ->andWhere('g.expiresAt IS NULL OR g.expiresAt > :now')
-            ->setParameter('now', $now)
+            ->setParameter('now', ServerTime::of($now))
             ->getQuery()
             ->getResult();
 
@@ -298,7 +299,7 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
             ->andWhere('g.expiresAt IS NOT NULL')
             ->andWhere('g.expiresAt <= :now')
             ->setParameter('id', $id)
-            ->setParameter('now', $now)
+            ->setParameter('now', ServerTime::of($now))
             ->getQuery();
         $deleted = (int) VaultSavepoint::write($this->em()->getConnection(), static fn (): mixed => $query->execute(), $this->em());
 
@@ -436,7 +437,7 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
             ->from(VaultGrant::class, 'g')
             ->where('g.expiresAt IS NOT NULL')
             ->andWhere('g.expiresAt <= :now')
-            ->setParameter('now', $now);
+            ->setParameter('now', ServerTime::of($now));
     }
 
     /**
@@ -500,6 +501,6 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
      */
     private function now(): DateTimeImmutable
     {
-        return $this->clock?->now() ?? new DateTimeImmutable();
+        return ServerTime::of($this->clock?->now() ?? new DateTimeImmutable());
     }
 }

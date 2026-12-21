@@ -1,3 +1,7 @@
 nowo_vault:
     resource: .
     type: nowo_vault
+# 2.10.0: gives no route while the client API is off.
+nowo_vault_client_api:
+    resource: .
+    type: nowo_vault_client_api

@@ -14,6 +14,7 @@
 - [Catalogue leakage](#catalogue-leakage)
 - [Item limits and extension tokens (2.5.0)](#item-limits-and-extension-tokens-250)
 - [Client services (2.9.0)](#client-services-290)
+- [Client API (2.10.0)](#client-api-2100)
 - [Logging](#logging)
 - [Accepted residuals (REQ-SEC-004)](#accepted-residuals-req-sec-004)
 - [Release checklist (12.4.1)](#release-checklist-1241)
@@ -181,8 +182,9 @@ Accepted residual **R5**: catalogue metadata is disclosed to scope members, by d
 
 ## Client services (2.9.0)
 
-PHP services for a host application that offers its vault to API clients. The bundle has no route for them:
-authenticating the client, its token and its rate limits are the host's work.
+PHP services for a host application that offers its vault to API clients with routes of its own: authenticating the
+client, its token and its rate limits are then the host's work. The bundle's own routes are the
+[client API](#client-api-2100).
 
 | Threat | Control |
 | --- | --- |
@@ -204,6 +206,50 @@ Rule for your listeners. Client routes always pass an origin; the kit's client c
 and a test proves it for each event. A host listener that finds no origin uses the web page's context only if there is a
 signed-in web session, and refuses otherwise.
 
+## Client API (2.10.0)
+
+Off by default. The server encrypts and can decrypt, so whoever fully controls an unlocked computer sees what its owner
+opens. The API makes a theft small, slow, visible and easy to stop; it cannot make it impossible.
+
+| Threat | Control | What remains |
+| --- | --- | --- |
+| A copied token | No value without a check secret, which the person gets after a proof on your server and which works for one session only | Titles, folder names and tags can be read |
+| A token without the vault, turned into one with it | Fixed scope names; the resolver is asked on every request | Your token service must not exchange tokens for the vault |
+| Looking for ids | The order token, scope, context, access, feature, check, body, id; one 404 for everything that cannot be opened, one 403 for every bad check | Small time differences |
+| An id of another organization of the same person | The vault of an item must belong to the context of the request, for filters too, and the owner key is compared again by the service that opens it | |
+| A colleague who left | Scope membership and `mayOpenSharedFrom()` are asked on every request, by list and by id | The web asks only for the grant |
+| Opening everything at once | 20 different items an hour and 60 a day for a person, exact, in the database; a new session or an empty cache changes nothing | A thief picks the best 20 first |
+| Counting or searching what a listener refuses | Pages and `hasMore` are counted over visible rows only; folders and tags do not change with a refusal; a request looks at 10,000 rows at most | Response time still tells: a search that hits one refused row is measurably slower. The web list of a scope shows refused items too. A listener is not a way to keep a title secret from members with a baseline. A folder or tag name of a scope is shown to every member with a baseline, as on the web |
+| Keeping the server busy with lists | 120 requests a minute for each session; a request looks at 10,000 rows at most, and has few of them in memory at once | Only the number of requests is limited, not their cost: a late page, or a search with many refused rows, reads everything before it (some tenths of a second for 1,000 rows, 2 to 6 seconds for 10,000) |
+| A path written in another way (`/api/vault/%761/me`), an import with a prefix | Headers, profiler and error format follow the decoded path and the matched route | |
+| A value in a cache, log, dump or trace | `no-store`; the profiler is off; values are kept out of dumps and arguments; errors are codes | Memory of the process |
+| A failure half way | Limit, decryption or audit fails: 503 and no value. One of your listeners fails: 500 and no value. An item counted before the failure stays counted | |
+| Guessing tokens | 60 invalid tokens a minute per address. A valid token never spends or meets that budget, except to sign out where the vault is closed and nobody is named | |
+
+There is no CORS header and no cookie: a page of another origin cannot use the API, and a session cookie changes nothing.
+
+**What your application must do:**
+
+1. Decide for the **person in the call** in every vault listener and port, with the context of the origin
+   (`getClientOrigin()`). Refuse a client call without a person. Say in `vaultsIn()` where the vault is closed for the
+   person: null. A token service that checks the module may do it for another context than the one of the request.
+2. Never give the vault scopes through a token exchange. Every device needs an approval by the person, and on that page
+   the vault is not ticked in advance. Recommended life of a session: 7 days without use, 30 in all.
+3. Refuse the approval of a device, and the check, in a session where an administrator acts as somebody else.
+4. Write the audit row of a reveal with the channel, and throw when you cannot: the value then does not leave.
+5. End a session by its token alone (`VaultClientTokenRevokerInterface`): where the vault is closed for the person, you may
+   get no principal.
+6. Resolve tokens, sessions and proofs on the primary database at every call.
+7. Offer a page "items this device opened": after a theft, those are the passwords to change.
+8. Hide `Authorization` and `X-Vault-Check` in access logs, traces and error reports, and keep the bodies and query
+   strings of `/api/vault/v1` out of them: a search text can be private.
+9. A limit per address inside your resolver counts only refused tokens, or is far above the traffic of an office.
+10. Give the client the code or secret of a check only by redirect to the app that asked. No polling, no device code.
+11. Keep `zend.exception_ignore_args=On` in production.
+
+The origin of a call is kept on a stack for the synchronous kernel. Two client calls interleaved in Fibers within one
+request could take each other's origin off (audit ZOF-v-I5); do not run them so.
+
 ## Logging
 
 The bundle logs through the injected `Psr\Log\LoggerInterface` (`logger` service; no-op when none is registered). Every record carries `bundle: nowo_vault` and an `action` key; context holds identifiers and counters only.
@@ -224,12 +270,15 @@ The bundle logs through the injected `Psr\Log\LoggerInterface` (`logger` service
 | Items exported (1.16.0) | info | `user_id`, `count`, `format` |
 | Export stream failed (1.16.0) | error | `user_id`, exception **class** |
 | Personal data erased (1.16.0) | info | `user_id`, counts per step |
+| Client API request refused (2.10.0) | notice | `user_id`, `route`, `error`, `reason`, `request_id` |
+| Client item limit reached / could not be counted (2.10.0) | warning / error | `user_id`, `kind`, `window` / exception **class** |
+| Client recent check failed, or a listener of a client event failed (2.10.0) | error | `user_id` / exception **class** |
 | Item / folder purged | info | `item_id` / `folder_id` |
 | Runtime configuration updated / reset | notice | changed top-level **keys** and `encryption_key_change` (bool) — never the values |
 | `nowo:vault:reencrypt` started / finished / rejected / failed; key persisted to DB | info / error / notice | `dry_run`, `include_deleted`, counters, error message (no key material) |
 | `nowo:vault:extension-tokens:purge` | info | `count` |
 
-Never logged: master keys (YAML, DB or CLI options), item payloads (passwords, notes, attachments, card data), item titles, Bearer tokens or their hashes, usernames typed in the extension, session ids; since 1.16.0 also revealed values, health fingerprints and their HMAC key, export contents, re-auth proof ids and session bindings, and the file names of attachments (they may contain personal data). Route your Monolog handlers so these records do not reach third parties you would not trust with resource ids.
+Never logged: master keys (YAML, DB or CLI options), item payloads (passwords, notes, attachments, card data), item titles, Bearer tokens or their hashes, check secrets or their hashes, search texts of the client API, usernames typed in the extension, session ids; since 1.16.0 also revealed values, health fingerprints and their HMAC key, export contents, re-auth proof ids and session bindings, and the file names of attachments (they may contain personal data). Route your Monolog handlers so these records do not reach third parties you would not trust with resource ids.
 
 ## Accepted residuals (REQ-SEC-004)
 

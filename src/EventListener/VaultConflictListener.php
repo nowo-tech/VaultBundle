@@ -159,6 +159,23 @@ final readonly class VaultConflictListener
     }
 
     /**
+     * What a lock conflict answers, for a listener that renders it in its own shape (2.10.0, the client API).
+     *
+     * @return array{status: int, code: string, headers: array<string, string>}|null null when it is no lock conflict
+     *
+     * @internal
+     */
+    public function describe(Request $request, Throwable $failure): ?array
+    {
+        if (!$this->isLockConflict($failure)) {
+            return null;
+        }
+        $code = $this->code($request, $failure);
+
+        return ['status' => $this->policy->status, 'code' => $code->value, 'headers' => $this->policy->headersFor($code, $this->hint($failure))];
+    }
+
+    /**
      * The JSON conflict answer: the existing `{"error": "…"}` shape plus `"code"`.
      */
     private function json(Request $request, string $controller, ConflictCode $code, string $message, ?int $hint): JsonResponse

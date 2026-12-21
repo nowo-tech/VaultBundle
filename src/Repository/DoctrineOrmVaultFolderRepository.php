@@ -7,6 +7,7 @@ namespace Nowo\VaultBundle\Repository;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\VaultBundle\Entity\VaultFolder;
+use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use SortDirection;
 
@@ -52,7 +53,7 @@ final readonly class DoctrineOrmVaultFolderRepository implements VaultFolderRepo
      */
     public function findById(string $id): ?VaultFolder
     {
-        return $this->em()->find(VaultFolder::class, $id);
+        return VaultRowLock::isReadableId($id) ? $this->em()->find(VaultFolder::class, $id) : null;
     }
 
     /**

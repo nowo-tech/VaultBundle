@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\BrowserExtension;
 
 use Nowo\VaultBundle\Support\VaultUserRefs;
+use SensitiveParameter;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Security\Core\Exception\AccountStatusException;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
@@ -36,7 +37,7 @@ final readonly class DefaultVaultBrowserExtensionAuthenticator implements VaultB
     /**
      * Verifies the username/password pair against the user provider and password hasher.
      */
-    public function authenticate(string $username, string $password): VaultBrowserExtensionAuthResult
+    public function authenticate(string $username, #[SensitiveParameter] string $password): VaultBrowserExtensionAuthResult
     {
         try {
             $user = $this->userProvider->loadUserByIdentifier($username);

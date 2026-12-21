@@ -25,6 +25,7 @@ final readonly class VaultErasureResult
      * @param int $scopeItemsAnonymised scope items created by the user, `created_by_id` set to NULL (step 6)
      * @param int $scopeFoldersAnonymised scope folders created by the user, `created_by_id` set to NULL (step 6)
      * @param int $extensionTokens browser extension tokens, deleted (step 7)
+     * @param int $clientItemUses items opened through API clients in the last day, deleted (step 8, 2.10.0)
      */
     public function __construct(
         public int $grantsReceived = 0,
@@ -37,6 +38,7 @@ final readonly class VaultErasureResult
         public int $scopeItemsAnonymised = 0,
         public int $scopeFoldersAnonymised = 0,
         public int $extensionTokens = 0,
+        public int $clientItemUses = 0,
     ) {
     }
 
@@ -58,6 +60,7 @@ final readonly class VaultErasureResult
             'scope_items_anonymised'    => $this->scopeItemsAnonymised,
             'scope_folders_anonymised'  => $this->scopeFoldersAnonymised,
             'extension_tokens'          => $this->extensionTokens,
+            'client_item_uses'          => $this->clientItemUses,
         ];
     }
 

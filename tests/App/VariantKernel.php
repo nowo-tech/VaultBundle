@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\UiKitBundle\NowoUiKitBundle;
 use Nowo\VaultBundle\DependencyInjection\Compiler\RemovedPortsPass;
+use Nowo\VaultBundle\Internal\DeferredVaultEventDispatcher;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultExtensionTokenRepositoryInterface;
 use Nowo\VaultBundle\Security\VaultAccessPolicyInterface;
@@ -33,6 +34,8 @@ use Nowo\VaultBundle\Service\VaultPersonalDataExporterInterface;
 use Nowo\VaultBundle\Service\VaultTagCommandsInterface;
 use Nowo\VaultBundle\Support\VaultUserDirectoryInterface;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
+use Nowo\VaultBundle\Tests\App\ClientApi\ClientApiHost;
+use Nowo\VaultBundle\Tests\App\Clock\StaticTestClock;
 use Nowo\VaultBundle\Tests\App\Ddd\DddUser;
 use Nowo\VaultBundle\Tests\App\Entity\User;
 use Nowo\VaultBundle\Tests\App\EventSubscriber\VaultEventRecorderSubscriber;
@@ -46,6 +49,7 @@ use Nowo\VaultBundle\Tests\App\Security\TestReauthChecker;
 use Nowo\VaultBundle\Tests\App\Worker\NoopServicesResetter;
 use Nowo\VaultBundle\Tests\Support\Removed\LegacyAccessChecker;
 use Nowo\VaultBundle\VaultBundle;
+use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
@@ -83,6 +87,8 @@ use const PHP_VERSION_ID;
  * - `_db`: the database server of VAULT_TEST_DATABASE_URL instead of a SQLite file;
  * - `_404`: `security.deny_status: 404`;
  * - `_ahc`: `events.after_host_commit: true` (2.1.0, opt-in);
+ * - `_api`: the client API with every port and reveal (2.10.0), a clock the tests can move and small item limits;
+ *   `_apiread`: the client API without reveal, recent check and token revoker; `_prefixed`: its routes imported with a prefix;
  * - `_refs`: relation mapping with a user directory that answers references by id only (2.5.0, audit ZCM-L3);
  * - 2.0 removed paths, each of which must fail the build: `_rmchecker` (`security.access_checker` names a class that
  *   still implements the removed access port), `_rmalias` (the application aliases the removed user locator id),
@@ -125,6 +131,10 @@ final class VariantKernel extends BaseKernel
 
     private readonly bool $passwordPolicy;
 
+    private readonly ?string $clientApi;
+
+    private readonly bool $prefixed;
+
     private readonly ?string $removed;
 
     /** @var array{0: string, 1: string}|null [mode, port] of a `_compat<mode><port>` variant */
@@ -144,6 +154,8 @@ final class VariantKernel extends BaseKernel
         $this->afterHostCommit           = in_array('ahc', $parts, true);
         $this->refsDirectory             = in_array('refs', $parts, true);
         $this->passwordPolicy            = in_array('policy', $parts, true);
+        $this->clientApi                 = array_values(array_intersect($parts, ['api', 'apiread']))[0] ?? null;
+        $this->prefixed                  = in_array('prefixed', $parts, true);
         $removed                         = array_values(array_intersect($parts, ['rmchecker', 'rmalias', 'rmaccess', 'rmlocator', 'rmscope', 'pemfalse']));
         $this->removed                   = $removed[0] ?? null;
         $compat                          = null;
@@ -173,6 +185,10 @@ final class VariantKernel extends BaseKernel
             $loader->load($this->getProjectDir() . '/config/packages/' . $file . '.yaml');
         }
 
+        if ($this->prefixed) {
+            $loader->load(static fn (ContainerBuilder $container): ContainerBuilder => $container->loadFromExtension('framework', ['router' => ['resource' => '%kernel.project_dir%/config/routes_client_api_prefixed.yaml', 'type' => 'yaml']]));
+        }
+
         $byId    = $this->mapping === 'id' || $this->mapping === 'idxml';
         $xml     = $this->mapping === 'relxml' || $this->mapping === 'idxml';
         $ports   = $this->ports;
@@ -183,8 +199,9 @@ final class VariantKernel extends BaseKernel
         $ahc     = $this->afterHostCommit;
         $refs    = $this->refsDirectory;
         $policy  = $this->passwordPolicy;
+        $api     = $this->clientApi;
         $url     = $this->server ? '%env(VAULT_TEST_DATABASE_URL)%' : 'sqlite:///%kernel.cache_dir%/variant.db';
-        $loader->load(static function (ContainerBuilder $container) use ($byId, $xml, $ports, $worker, $url, $deny, $removed, $compat, $ahc, $refs, $policy): void {
+        $loader->load(static function (ContainerBuilder $container) use ($byId, $xml, $ports, $worker, $url, $deny, $removed, $compat, $ahc, $refs, $policy, $api): void {
             $orm = ['naming_strategy' => 'doctrine.orm.naming_strategy.underscore_number_aware'] + (PHP_VERSION_ID >= 80400 ? ['enable_native_lazy_objects' => true] : []);
             if (!$byId) {
                 $orm['mappings'] = ['TestUser' => ['type' => 'attribute', 'dir' => '%kernel.project_dir%/Entity', 'prefix' => 'Nowo\\VaultBundle\\Tests\\App\\Entity', 'is_bundle' => false]];
@@ -216,6 +233,18 @@ final class VariantKernel extends BaseKernel
             if ($policy) {
                 $container->register('app.password_policies', SwitchablePasswordPolicies::class)->setPublic(true);
                 $vault['health'] = ['policy_resolver' => 'app.password_policies'];
+            }
+            if ($api !== null) {
+                $container->register('app.client_api', ClientApiHost::class)->setPublic(true);
+                $container->register('app.test_clock', StaticTestClock::class)->setPublic(true);
+                $container->setAlias(ClockInterface::class, 'app.test_clock')->setPublic(true);
+                $vault['client_api'] = ['principal_resolver' => 'app.client_api', 'context_policy' => 'app.client_api', 'context_header' => 'X-Org-Id'];
+                if ($api === 'api') {
+                    $vault['client_api'] += ['recent_check' => 'app.client_api', 'token_revoker' => 'app.client_api', 'reveal' => true, 'budgets' => ['invalid_token' => 5, 'token' => 5000]];
+                    // The limits of the vault itself out of the way of the item limit.
+                    $vault['reveal']                               = ['rate_limit' => ['per_user_per_minute' => 5000, 'per_user_per_hour' => 50000, 'per_user_item_field_per_minute' => 200]];
+                    $vault['security']['secret_access_rate_limit'] = ['max_requests' => 5000];
+                }
             }
             match ($removed) {
                 'rmchecker' => $vault['security']['access_checker']         = 'app.legacy_checker',
@@ -277,6 +306,7 @@ final class VariantKernel extends BaseKernel
 
             $container->register(VaultEventRecorderSubscriber::class, VaultEventRecorderSubscriber::class)->setAutoconfigured(true);
             $container->setAlias('test.client_origins', VaultClientOriginStack::class)->setPublic(true);
+            $container->setAlias('test.deferred_events', DeferredVaultEventDispatcher::class)->setPublic(true);
             $container->setAlias('test.personal_data_exporter', VaultPersonalDataExporter::class)->setPublic(true);
             $container->setAlias('test.personal_data_eraser', VaultPersonalDataEraser::class)->setPublic(true);
             // The 1.19 ports a host calls, reachable by the tests.

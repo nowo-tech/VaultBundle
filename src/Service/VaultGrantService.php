@@ -19,6 +19,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultGrantChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
 use Nowo\VaultBundle\Exception\VaultGrantRefusedException;
+use Nowo\VaultBundle\Internal\ServerTime;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultUserLocatorGate;
 use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
@@ -94,8 +95,17 @@ final readonly class VaultGrantService
         VaultPermission $permission,
         ?DateTimeImmutable $expiresAt = null,
     ): VaultGrantResult {
+        // 2.10.0: the column holds a date and time without a zone, and Doctrine reads it back in the server's zone. The
+        // same instant in that zone, or the grant would end hours too late (or too early).
+        $expiresAt = $expiresAt instanceof DateTimeImmutable ? ServerTime::of($expiresAt) : null;
+
         $resource = $this->loadShareableResource($actor, $resourceType, $resourceId);
         $actorId  = UserIdResolver::getId($actor);
+
+        // 2.10.0: MySQL and MariaDB find an id in other letter case too. A grant with that spelling would give no access.
+        if ($resource->getId() !== $resourceId) {
+            $this->refuse(VaultGrantRefusedException::ACTOR_CANNOT_SHARE, $actorId, $resourceType, $resourceId);
+        }
 
         // 2.9.0: what the rules below compare must be exactly what the database will store.
         if (!self::isStorableGrantee($granteeId)) {

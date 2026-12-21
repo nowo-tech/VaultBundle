@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Service;
 
+use Closure;
 use DateTimeImmutable;
 use Nowo\VaultBundle\Dto\VaultItemFormData;
 use Nowo\VaultBundle\Entity\VaultItem;
@@ -16,6 +17,7 @@ use Nowo\VaultBundle\Event\VaultRevealThrottledEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
+use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
 use Nowo\VaultBundle\Security\VaultRevealRateLimiter;
@@ -26,13 +28,16 @@ use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
+use function array_diff;
 use function array_filter;
 use function array_values;
 use function base64_decode;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
@@ -79,26 +84,78 @@ final readonly class VaultFieldRevealer
     /**
      * One field for a Show (`reveal`) or a Copy (`copy`). A field allowed for the type but empty returns `''`.
      *
+     * @param Closure(): void|null $beforeDecrypt runs after the veto and the limits, before anything is decrypted (2.10.0): the item
+     *                                            limit of the client API. What it throws refuses the reveal
+     *
      * @throws VaultRevealRefusedException
      * @throws VaultDecryptionFailedException
      */
-    public function reveal(UserInterface $user, VaultItem $item, string $field, string $purpose = VaultItemRevealedEvent::PURPOSE_REVEAL): VaultRevealedValue
+    public function reveal(UserInterface $user, VaultItem $item, string $field, string $purpose = VaultItemRevealedEvent::PURPOSE_REVEAL, ?Closure $beforeDecrypt = null): VaultRevealedValue
     {
         $purpose = $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultItemRevealedEvent::PURPOSE_COPY : VaultItemRevealedEvent::PURPOSE_REVEAL;
         if (!in_array($field, $this->revealableFields($item->getItemType()), true)) {
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        $this->authorise($user, $item, $field, $purpose);
-        $payload = $this->decrypt($item);
-        $raw     = $payload[$field] ?? '';
-        $value   = is_array($raw)
-            ? array_values(array_filter($raw, is_string(...)))
-            : (is_string($raw) ? $raw : '');
-
-        $this->audit($user, $item, $field, $purpose, $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultEvents::ITEM_COPIED : VaultEvents::ITEM_REVEALED);
+        $this->authorise($user, $item, [$field], $field, $purpose);
+        if ($beforeDecrypt instanceof Closure) {
+            $beforeDecrypt();
+        }
+        $value = self::fieldValue($this->decrypt($item), $field);
+        $this->audit($user, $item, [$field], $purpose, self::eventOf($purpose));
 
         return new VaultRevealedValue($value);
+    }
+
+    /**
+     * Every field that is not secret, together (2.10.0, the client API's `details`). The names come from the fixed list of
+     * the item type, never from `reveal.revealable_fields`. The veto is asked for each field and a vetoed one is left out;
+     * the limits count one request, and one audit event names the fields that are returned.
+     *
+     * @param Closure(): void|null $beforeDecrypt see {@see self::reveal()}
+     *
+     * @throws VaultRevealRefusedException also when no field is left
+     * @throws VaultDecryptionFailedException
+     *
+     * @return HiddenInput<non-empty-array<string, list<string>|string>> field name => value
+     *
+     * @internal
+     */
+    public function revealDetails(UserInterface $user, VaultItem $item, string $purpose, ?Closure $beforeDecrypt = null): HiddenInput
+    {
+        $purpose = $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultItemRevealedEvent::PURPOSE_COPY : VaultItemRevealedEvent::PURPOSE_REVEAL;
+        $type    = $item->getItemType();
+        $fields  = $this->authorise($user, $item, array_values(array_diff(VaultItemFormData::payloadFields($type), VaultItemFormData::secretPayloadFields($type))), 'details', $purpose);
+        if ($beforeDecrypt instanceof Closure) {
+            $beforeDecrypt();
+        }
+        $payload = $this->decrypt($item);
+        $values  = [];
+        foreach ($fields as $field) {
+            $value = self::fieldValue($payload, $field);
+            // The websites are a list, also when there are none.
+            $values[$field] = $field === 'websites' && $value === '' ? [] : $value;
+        }
+        $this->audit($user, $item, $fields, $purpose, self::eventOf($purpose));
+
+        return new HiddenInput($values);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     *
+     * @return list<string>|string
+     */
+    private static function fieldValue(#[SensitiveParameter] array $payload, string $field): array|string
+    {
+        $raw = $payload[$field] ?? '';
+
+        return is_array($raw) ? array_values(array_filter($raw, is_string(...))) : (is_string($raw) ? $raw : '');
+    }
+
+    private static function eventOf(string $purpose): string
+    {
+        return $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultEvents::ITEM_COPIED : VaultEvents::ITEM_REVEALED;
     }
 
     /**
@@ -115,7 +172,7 @@ final readonly class VaultFieldRevealer
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        $this->authorise($user, $item, 'attachment', VaultItemRevealedEvent::PURPOSE_ATTACHMENT);
+        $this->authorise($user, $item, ['attachment'], 'attachment', VaultItemRevealedEvent::PURPOSE_ATTACHMENT);
         $payload = $this->decrypt($item);
         $encoded = $payload['attachmentContent'] ?? null;
         $content = is_string($encoded) && $encoded !== '' ? base64_decode($encoded, true) : false;
@@ -123,25 +180,37 @@ final readonly class VaultFieldRevealer
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        $this->audit($user, $item, 'attachment', VaultItemRevealedEvent::PURPOSE_ATTACHMENT, VaultEvents::ITEM_ATTACHMENT_DOWNLOADED);
+        $this->audit($user, $item, ['attachment'], VaultItemRevealedEvent::PURPOSE_ATTACHMENT, VaultEvents::ITEM_ATTACHMENT_DOWNLOADED);
         $name = $payload['attachmentName'] ?? null;
 
         return ['name' => is_string($name) ? $name : '', 'content' => new VaultRevealedValue($content)];
     }
 
     /**
-     * Field veto, then the rate limits (both refuse with an exception; throttling dispatches REVEAL_THROTTLED).
+     * Field veto, then the rate limits, once for the request (both refuse with an exception; throttling dispatches
+     * REVEAL_THROTTLED).
+     *
+     * @param list<string> $fields
+     * @param string $limited the name the per-field limit counts under
+     *
+     * @return non-empty-list<string> the fields without a veto
      */
-    private function authorise(UserInterface $user, VaultItem $item, string $field, string $purpose): void
+    private function authorise(UserInterface $user, VaultItem $item, array $fields, string $limited, string $purpose): array
     {
         // 1.17.0 (LQ-V-L1): a user the vault does not accept never gets a decrypted value, whoever calls the service.
         if ($this->users instanceof VaultUserReferenceResolverInterface && !$this->users->isAccepted($user)) {
             throw new VaultAccessDeniedException('Not a vault user.');
         }
 
-        $check = new VaultFieldRevealCheckEvent($user, $item, $field, $purpose, $this->channel(), $this->origins?->current());
-        $this->eventDispatcher->dispatch($check, VaultEvents::ITEM_FIELD_REVEAL_CHECK);
-        if (!$check->isGranted()) {
+        $granted = [];
+        foreach ($fields as $field) {
+            $check = new VaultFieldRevealCheckEvent($user, $item, $field, $purpose, $this->channel(), $this->origins?->current());
+            $this->eventDispatcher->dispatch($check, VaultEvents::ITEM_FIELD_REVEAL_CHECK);
+            if ($check->isGranted()) {
+                $granted[] = $field;
+            }
+        }
+        if ($granted === []) {
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
@@ -149,10 +218,12 @@ final readonly class VaultFieldRevealer
             $this->throttled($user, $item, VaultRevealThrottledEvent::WINDOW_SECRET_ACCESS, $this->secretAccessRateLimiter->getWindowSeconds());
         }
 
-        $limit = $this->rateLimiter?->consume($user, $item->getId(), $field);
+        $limit = $this->rateLimiter?->consume($user, $item->getId(), $limited);
         if ($limit !== null) {
             $this->throttled($user, $item, $limit['window'], $limit['retryAfter']);
         }
+
+        return $granted;
     }
 
     private function throttled(UserInterface $user, VaultItem $item, string $window, int $retryAfter): never
@@ -186,8 +257,10 @@ final readonly class VaultFieldRevealer
     /**
      * Dispatches the audit event before the value leaves: a listener that throws (e.g. its audit write failed)
      * refuses the reveal.
+     *
+     * @param list<string> $fields
      */
-    private function audit(UserInterface $user, VaultItem $item, string $field, string $purpose, string $eventName): void
+    private function audit(UserInterface $user, VaultItem $item, array $fields, string $purpose, string $eventName): void
     {
         $userId = UserIdResolver::getId($user);
 
@@ -196,7 +269,7 @@ final readonly class VaultFieldRevealer
                 $userId,
                 $item->getId(),
                 $item->getItemType(),
-                [$field],
+                $fields,
                 $this->channel(),
                 $purpose,
                 $item->getOwner()->key(),
@@ -220,7 +293,7 @@ final readonly class VaultFieldRevealer
             'action'  => 'item_' . $purpose,
             'user_id' => $userId,
             'item_id' => $item->getId(),
-            'field'   => $field,
+            'field'   => implode(',', $fields),
             'purpose' => $purpose,
             'channel' => $this->channel(),
         ]);

@@ -27,6 +27,9 @@ services:
             - '../../Port/'
             # 1.21: SearchKit is optional (PHP >= 8.3); the extension registers the group only when it is installed.
             - '../../Bridge/'
+            # 2.10.0: registered by the extension, only when client_api.principal_resolver is set.
+            - '../../ClientApi/'
+            - '../../Command/PurgeClientItemUsesCommand.php'
             # 1.20: registered by the extension (conflict_response options).
             - '../../EventListener/VaultConflictListener.php'
 

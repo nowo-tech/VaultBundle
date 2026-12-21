@@ -49,13 +49,15 @@ final readonly class VaultWriteUnit
      */
     public function run(callable $operation): mixed
     {
-        $runner = DoctrineTransactionRunner::forEntityManager($this->entityManager, null, null, 1, $this->logger);
+        $runner  = DoctrineTransactionRunner::forEntityManager($this->entityManager, null, null, 1, $this->logger);
+        $manager = $this->entityManager;
+        // 2.10.0: a boundary reached inside the unit (a listener that runs a command or a main request) never drops the
+        // manager the unit is writing with.
+        $unit = static fn (): mixed => $manager instanceof VaultEntityManager
+            ? $manager->keepWhile(static fn (): mixed => $runner->run($operation))
+            : $runner->run($operation);
 
-        if (!$this->events instanceof DeferredVaultEventDispatcher) {
-            return $runner->run($operation);
-        }
-
-        return $this->events->deferWhile(static fn (): mixed => $runner->run($operation));
+        return $this->events instanceof DeferredVaultEventDispatcher ? $this->events->deferWhile($unit) : $unit();
     }
 
     /**
