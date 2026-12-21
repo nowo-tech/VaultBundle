@@ -520,17 +520,12 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
      * @internal
      *
      * @param object|null $creator the personal owner, or null for a scope
-     * @param list<string>|null $onlyIds null: no restriction
      * @param string|null $search a part of the title and, in a personal vault, of a tag name; never a pattern
      *
      * @return list<VaultItem>
      */
-    public function clientPage(?object $creator, ?string $scope, ?array $onlyIds, ?string $folderId, ?string $tagId, ?VaultItemType $type, ?string $search, int $offset, int $limit): array
+    public function clientPage(?object $creator, ?string $scope, ?string $folderId, ?string $tagId, ?VaultItemType $type, ?string $search, int $offset, int $limit): array
     {
-        if ($onlyIds === []) {
-            return [];
-        }
-
         $qb = $this->em()->createQueryBuilder()
             ->select('i')
             ->from(VaultItem::class, 'i')
@@ -544,9 +539,6 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
             $qb->andWhere('i.creator = :creator')->andWhere('i.ownerScope IS NULL')->setParameter('creator', $this->userParameter($creator));
         } else {
             $qb->andWhere('i.ownerScope = :scope')->setParameter('scope', $scope);
-        }
-        if ($onlyIds !== null) {
-            $qb->andWhere('i.id IN (:onlyIds)')->setParameter('onlyIds', $onlyIds);
         }
         if ($folderId !== null) {
             $qb->andWhere('i.folder = :folderId')->setParameter('folderId', $folderId);

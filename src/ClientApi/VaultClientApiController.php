@@ -105,8 +105,12 @@ final readonly class VaultClientApiController
         $query   = VaultClientBody::query($request, ['vault', 'folder', 'tag', 'type', 'q', 'state', 'page', 'pageSize']);
         $type    = isset($query['type']) ? VaultItemType::tryFrom($query['type']) : null;
         $search  = isset($query['q']) ? self::searchText($query['q']) : null;
-        $page    = self::number($query['page'] ?? '1', 100_000);
+        $page    = self::number($query['page'] ?? '1', VaultClientReader::MAX_ROWS);
         $size    = self::number($query['pageSize'] ?? (string) self::PAGE_SIZE, self::MAX_PAGE_SIZE);
+        if ($page !== null && $size !== null && $page * $size > VaultClientReader::MAX_ROWS) {
+            // Said from the numbers alone, before anything is read.
+            $page = null;
+        }
         $invalid = array_values(array_filter([
             ($query['vault'] ?? '') === '' ? 'vault' : null,
             isset($query['type']) && !$type instanceof VaultItemType ? 'type' : null,
@@ -133,7 +137,7 @@ final readonly class VaultClientApiController
         $session = $this->guard->forReading($request, 'item');
         VaultClientBody::query($request, []);
         try {
-            return self::ok(['item' => $this->reader->item($session, $id)]);
+            return self::ok(['item' => $this->reader->item($session, $id, $this->guard->mayReveal($session))]);
         } catch (VaultAccessDeniedException) {
             $this->guard->refuse($session, 404, 'not_found', null, self::idOrNull($id));
         } catch (VaultDecryptionFailedException) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Tests\Integration\ClientApi;
 
 use Nowo\VaultBundle\ClientApi\Model\VaultClientVaults;
+use Nowo\VaultBundle\ClientApi\VaultClientReader;
 use Nowo\VaultBundle\Dto\VaultItemFormData;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultItemType;
@@ -21,6 +22,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
+use function array_chunk;
 use function array_column;
 use function array_combine;
 use function array_filter;
@@ -32,10 +34,15 @@ use function array_values;
 use function base64_encode;
 use function count;
 use function hash;
+use function implode;
 use function in_array;
+use function json_decode;
 use function json_encode;
+use function memory_get_usage;
 use function range;
 use function sort;
+use function sprintf;
+use function str_contains;
 use function str_repeat;
 
 use const JSON_THROW_ON_ERROR;
@@ -459,5 +466,154 @@ final class ClientApiReadKernelTest extends KernelTestCase
             }
         }
         self::assertStringNotContainsString('Trashed', json_encode(self::json($this->api('alice', 'GET', '/items?vault=personal')), JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Audit ZOK-L2: whoever counts pages or searches learns nothing about a row the application refuses.
+     *
+     * @return iterable<string, array{0: string, 1: string}>
+     */
+    public static function refusals(): iterable
+    {
+        foreach (['personal', 'shared', 'org-1'] as $vault) {
+            foreach (['access', 'list'] as $kind) {
+                if ($vault !== 'org-1' || $kind === 'access') {
+                    yield $vault . ', ' . $kind => [$vault, $kind];
+                }
+            }
+        }
+    }
+
+    #[Test]
+    #[DataProvider('refusals')]
+    public function aRefusedRowLeavesNoTrace(string $vault, string $kind): void
+    {
+        $this->bootApi();
+        $add = function (string $title) use ($vault): void {
+            match ($vault) {
+                'personal' => $this->login('alice', $title),
+                'shared'   => $this->shareItem('bob', $this->login('bob', $title), 'alice'),
+                default    => $this->scopeItem('alice', $title),
+            };
+            // Newest first, whatever the clock of the database says.
+            $this->sql('UPDATE vault_items SET updated_at = ? WHERE title = ?', ['2026-01-01 00:00:0' . $title[0], $title]);
+        };
+        $answers = function () use ($vault): array {
+            $all = [];
+            foreach (['', '&q=takeover', '&q=seen', '&type=login', '&type=passport'] as $filter) {
+                foreach ([1, 2, 100] as $size) {
+                    foreach ([1, 2, 3, 4] as $page) {
+                        $all[$filter . ' ' . $size . ' ' . $page] = (string) $this->api('alice', 'GET', '/items?vault=' . $vault . '&page=' . $page . '&pageSize=' . $size . $filter)->getContent();
+                    }
+                }
+            }
+            foreach (['/folders', '/tags', '/vaults'] as $path) {
+                $all[$path] = (string) $this->api('alice', 'GET', $path . ($path === '/vaults' ? '' : '?vault=' . $vault))->getContent();
+            }
+
+            return $all;
+        };
+        foreach (['1 seen', '4 seen', '7 seen'] as $title) {
+            $add($title);
+        }
+        $before = $answers();
+        self::assertSame([true, true, false, false], array_map(static fn (int $page): bool => json_decode($before[' 1 ' . $page], true, 8, JSON_THROW_ON_ERROR)['hasMore'], [1, 2, 3, 4]));
+
+        foreach (['0 hidden', '2 takeover', '3 takeover', '5 hidden', '6 hidden', '8 takeover', '9 takeover'] as $title) {
+            $add($title);
+        }
+        self::assertNotSame($before, $answers(), 'the new rows do show until they are refused');
+        $refused = static fn (object $item): bool => !str_contains($item->getTitle(), 'seen');
+        $kind === 'access'
+            ? $this->dispatcher()->addListener(VaultEvents::ITEM_ACCESS_CHECK, static function (VaultItemAccessCheckEvent $event) use ($refused): void {
+                if ($refused($event->getItem())) {
+                    $event->deny();
+                }
+            })
+            : $this->dispatcher()->addListener(VaultEvents::ITEM_LIST_RESULT, static fn (VaultItemListResultEvent $event) => $event->setItems(array_values(array_filter($event->getItems(), static fn (object $item): bool => !$refused($item)))));
+        self::assertSame($before, $answers());
+    }
+
+    /**
+     * Audit ZOK-L2: many refused rows in a row, and an end to the work of a request.
+     */
+    #[Test]
+    public function aVaultFullOfRefusedRowsIsReadInBlocksAndNotForever(): void
+    {
+        $this->bootApi();
+        $last  = $this->scopeItem('alice', 'Seen last');
+        $first = $this->scopeItem('alice', 'Seen first');
+        $this->sql('UPDATE vault_items SET updated_at = ? WHERE id = ?', ['2020-01-01 00:00:00', $last]);
+        $this->sql('UPDATE vault_items SET updated_at = ? WHERE id = ?', ['2030-01-01 00:00:00', $first]);
+        $fill = function (int $from, int $to) use ($first): void {
+            foreach (array_chunk(range($from, $to), 400) as $numbers) {
+                $row = "SELECT n.id, item_type, 'Hidden', creator_id, ciphertext, owner_scope, created_by_id, created_at, '2025-01-01 00:00:00', secret_changed_at, catalogue_hidden FROM vault_items i CROSS JOIN (" . implode(' UNION ALL ', array_map(static fn (int $i): string => "SELECT '" . sprintf('00000000-0000-4000-8000-%012d', $i) . "' AS id", $numbers)) . ') n WHERE i.id = ?';
+                $this->sql('INSERT INTO vault_items (id, item_type, title, creator_id, ciphertext, owner_scope, created_by_id, created_at, updated_at, secret_changed_at, catalogue_hidden) ' . $row, [$first]);
+            }
+        };
+        $asked = 0;
+        $this->dispatcher()->addListener(VaultEvents::ITEM_ACCESS_CHECK, function (VaultItemAccessCheckEvent $event) use (&$asked): void {
+            ++$asked;
+            $this->events = []; // the recorder of the tests keeps every item
+            if ($event->getItem()->getTitle() === 'Hidden') {
+                $event->deny();
+            }
+        });
+        $page = function (int $page, int $size): array {
+            $answer = self::json($this->api('alice', 'GET', '/items?vault=org-1&page=' . $page . '&pageSize=' . $size));
+
+            return [array_column($answer['items'], 'title'), $answer['hasMore']];
+        };
+
+        $fill(1, 350);
+        self::assertSame([['Seen first'], true], $page(1, 1));
+        self::assertSame([['Seen last'], false], $page(2, 1));
+        self::assertSame([[], false], $page(3, 1));
+        self::assertSame([['Seen first', 'Seen last'], false], $page(1, 100));
+
+        // More than a request looks at: the list ends there. Nothing says why, and nothing takes for ever.
+        $fill(351, VaultClientReader::MAX_ROWS);
+        $asked  = 0;
+        $memory = memory_get_usage();
+        self::assertSame([['Seen first'], false], $page(1, 1));
+        self::assertSame(VaultClientReader::MAX_ROWS, $asked);
+        self::assertLessThan(8_000_000, memory_get_usage() - $memory, 'the rows are not kept');
+        self::assertSame([[], false], $page(100, 100));
+
+        $asked = 0;
+        self::assertSame(['page'], self::json($this->api('alice', 'GET', '/items?vault=org-1&page=101&pageSize=100'), 422)['fields']);
+        self::assertSame(0, $asked, 'refused from the numbers');
+        // Search still finds what lies behind the end.
+        self::assertSame(['Seen last'], $this->titles('alice', 'vault=org-1&q=last'));
+    }
+
+    /**
+     * A listener that adds a row to every block adds it once.
+     */
+    #[Test]
+    public function aRowIsListedOnce(): void
+    {
+        $this->bootApi();
+        $id = $this->login('alice', 'Twice');
+        $this->dispatcher()->addListener(VaultEvents::ITEM_LIST_RESULT, fn (VaultItemListResultEvent $event) => $event->setItems([...$event->getItems(), $this->stored($id)]));
+        self::assertSame(['Twice'], $this->titles('alice', 'vault=personal'));
+    }
+
+    /**
+     * Audit ZOK-I2: the item says what the client can do here, not only what the grant allows.
+     */
+    #[Test]
+    public function anItemIsNotRevealableWhereRevealIsOff(): void
+    {
+        $this->bootApi();
+        $id  = $this->login('alice', 'T');
+        $can = fn (string $id): bool => self::json($this->api('alice', 'GET', '/items/' . $id))['item']['can']['reveal'];
+        self::assertTrue($can($id));
+        $this->host->contexts['org-1'] = new VaultClientVaults(true, true, []);
+        self::assertFalse($can($id));
+
+        $this->bootApi('private_id_new_worker_apiread');
+        $id = $this->login('alice', 'T');
+        self::assertFalse($can($id));
     }
 }
