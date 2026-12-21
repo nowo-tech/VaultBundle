@@ -244,13 +244,13 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         self::assertCount(1, $this->uses(), 'work that fails still counts');
 
         $other = $this->login('bob', 'B');
-        $this->clientItems()->reveal($this->call('bob'), $this->own('bob'), $other, 'password');
+        $this->clientItems()->reveal($this->call('bob'), $this->own('bob'), $other, 'password', VaultItemRevealedEvent::PURPOSE_REVEAL);
         self::assertCount(2, $this->uses(), 'also a call of the application itself');
 
         $connection = self::hostManager($this->container)->getConnection();
         $connection->beginTransaction();
         try {
-            $this->clientItems()->reveal($this->call('bob'), $this->own('bob'), $other, 'password');
+            $this->clientItems()->reveal($this->call('bob'), $this->own('bob'), $other, 'password', VaultItemRevealedEvent::PURPOSE_REVEAL);
             self::fail('A count that the application could roll back is refused.');
         } catch (VaultItemLimitUnavailableException) {
             self::assertTrue($connection->isTransactionActive(), 'and its transaction is left alone');
@@ -265,12 +265,15 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         $this->bootApi();
         $id         = $this->login('alice', 'T', ['password' => 'MARKER']);
         $connection = self::hostManager($this->container)->getConnection();
-        $connection->executeStatement('DROP TABLE vault_client_item_uses');
-        $response = $this->reveal('alice', $id);
+        $connection->executeStatement('ALTER TABLE vault_client_item_uses RENAME TO away');
+        try {
+            $response = $this->reveal('alice', $id);
+        } finally {
+            $connection->executeStatement('ALTER TABLE away RENAME TO vault_client_item_uses');
+        }
         self::assertError(503, 'unavailable', $response);
         self::assertSame(1, $this->changeCount(), 'only the creation');
         self::assertFalse($connection->isTransactionActive());
-        $connection->executeStatement('ALTER TABLE away RENAME TO vault_client_item_uses');
         self::json($this->reveal('alice', $id));
     }
 

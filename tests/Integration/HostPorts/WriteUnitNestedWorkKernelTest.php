@@ -70,7 +70,7 @@ final class WriteUnitNestedWorkKernelTest extends KernelTestCase
         self::assertCount(1, $this->eventsNamed(VaultEvents::ITEM_CHANGED), 'announced exactly once');
         $stored = $this->stored($item->id);
         self::assertSame($write === 'client patch' || $write === 'update' ? 'After' : 'Before', $stored->getTitle());
-        self::assertSame($write === 'client trash' || $write === 'trash', $stored->isTrashed());
+        self::assertSame($write === 'client trash' || $write === 'trash', $stored->isDeleted());
 
         // Nothing of the unit stays behind: a boundary drops the manager again, and the next write works.
         $manager = $this->container->get(VaultEntityManager::class);
@@ -133,7 +133,7 @@ final class WriteUnitNestedWorkKernelTest extends KernelTestCase
         $this->assertThrows(RuntimeException::class, fn () => $this->write($write, $item->id, $item->editToken));
         self::assertSame(0, $this->changeCount());
         self::assertSame(0, $this->connectionLevel());
-        self::assertSame(['Before', $trashed], [$this->stored($item->id)->getTitle(), $this->stored($item->id)->isTrashed()]);
+        self::assertSame(['Before', $trashed], [$this->stored($item->id)->getTitle(), $this->stored($item->id)->isDeleted()]);
         $held = $this->container->get('test.deferred_events');
         assert($held instanceof DeferredVaultEventDispatcher);
         self::assertSame(0, $held->pendingCount());

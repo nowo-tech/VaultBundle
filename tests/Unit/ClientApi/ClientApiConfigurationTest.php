@@ -9,7 +9,7 @@ use Nowo\VaultBundle\ClientApi\Contract\VaultClientPrincipalResolverInterface;
 use Nowo\VaultBundle\DependencyInjection\Compiler\ClientApiPortsPass;
 use Nowo\VaultBundle\DependencyInjection\Configuration;
 use Nowo\VaultBundle\Tests\App\ClientApi\ClientApiHost;
-use Nowo\VaultBundle\Tests\Unit\Security\SodiumVaultPayloadCryptographerTestKey;
+use Nowo\VaultBundle\Tests\Support\SodiumVaultPayloadCryptographerTestKey;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
