@@ -92,17 +92,30 @@ final class DeferredVaultEventDispatcherTest extends TestCase
         self::assertSame(['item:b'], $this->seen, 'the depth is back to zero');
     }
 
-    public function testResetEmptiesTheQueue(): void
+    public function testABoundaryInsideAWriteChangesNothing(): void
     {
-        $dispatcher = $this->dispatcher();
+        // 2.10.0 (audit ZOF-v-L1): a listener of the write runs a command or a main request.
+        $dispatcher = $this->dispatcher($this->level(1));
+        $dispatcher->dispatch($this->itemChanged('held'), 'item');
         $dispatcher->deferWhile(function () use ($dispatcher): void {
             $dispatcher->dispatch($this->itemChanged('a'), 'item');
             $dispatcher->reset();
+            $dispatcher->boundary();
+            $dispatcher->dispatch($this->itemChanged('b'), 'item');
         });
-
+        $dispatcher->holdForHostWhile(static function () use ($dispatcher): void {
+            $dispatcher->reset();
+            $dispatcher->boundary();
+        });
+        self::assertSame(3, $dispatcher->pendingCount(), 'nothing was dropped');
         self::assertSame([], $this->seen);
-        $dispatcher->dispatch($this->itemChanged('b'), 'item');
-        self::assertSame(['item:b'], $this->seen);
+        $dispatcher->connectionCommitted();
+        $dispatcher->boundary();
+        self::assertSame(['item:held', 'item:a', 'item:b'], $this->seen);
+
+        $dispatcher->dispatch($this->itemChanged('late'), 'item');
+        $dispatcher->reset();
+        self::assertSame(0, $dispatcher->pendingCount(), 'after the write a boundary works again');
     }
 
     public function testInsideAnApplicationTransactionNotificationsWaitForTheCommitAndAnIdlePoint(): void

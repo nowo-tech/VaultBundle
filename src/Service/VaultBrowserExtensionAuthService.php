@@ -22,6 +22,7 @@ use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use SensitiveParameter;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Security\Core\Exception\AccountStatusException;
 use Symfony\Component\Security\Core\User\UserCheckerInterface;
@@ -67,7 +68,7 @@ final readonly class VaultBrowserExtensionAuthService
      *
      * @return array{token: string, expiresAt: string}|null
      */
-    public function login(string $username, string $password): ?array
+    public function login(string $username, #[SensitiveParameter] string $password): ?array
     {
         $authEvent = new VaultBrowserExtensionAuthEvent($username, $password);
         $this->eventDispatcher->dispatch($authEvent, VaultEvents::BROWSER_EXTENSION_AUTH);

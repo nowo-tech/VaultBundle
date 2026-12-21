@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Dto;
 
+use SensitiveParameter;
+
 /**
  * Login credential returned to the browser extension for autofill.
  */
@@ -18,6 +20,7 @@ final readonly class VaultBrowserExtensionLoginMatch
         public string $id,
         public string $title,
         public string $username,
+        #[SensitiveParameter]
         public string $password,
         public array $websites,
         public int $matchScore,

@@ -19,6 +19,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultGrantChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
 use Nowo\VaultBundle\Exception\VaultGrantRefusedException;
+use Nowo\VaultBundle\Internal\ServerTime;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultUserLocatorGate;
 use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
@@ -94,6 +95,10 @@ final readonly class VaultGrantService
         VaultPermission $permission,
         ?DateTimeImmutable $expiresAt = null,
     ): VaultGrantResult {
+        // 2.10.0: the column holds a date and time without a zone, and Doctrine reads it back in the server's zone. The
+        // same instant in that zone, or the grant would end hours too late (or too early).
+        $expiresAt = $expiresAt instanceof DateTimeImmutable ? ServerTime::of($expiresAt) : null;
+
         $resource = $this->loadShareableResource($actor, $resourceType, $resourceId);
         $actorId  = UserIdResolver::getId($actor);
 

@@ -28,6 +28,7 @@ use function in_array;
 use function is_string;
 use function preg_match;
 use function sprintf;
+use function strtolower;
 
 /**
  * Configuration tree for VaultBundle.
@@ -70,6 +71,7 @@ final class Configuration implements ConfigurationInterface
         $this->addRoutesSection($root);
         $this->addBrowserExtensionSection($root);
         $this->addFirewallSection($root);
+        $this->addClientApiSection($root);
 
         return $treeBuilder;
     }
@@ -496,6 +498,92 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('per_page')->defaultValue(50)->min(1)->max(500)->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * Adds the `client_api` settings (2.10.0).
+     */
+    private function addClientApiSection(ArrayNodeDefinition $rootNode): void
+    {
+        $rootNode
+            ->children()
+                ->arrayNode('client_api')
+                    ->info('API for native clients with a bearer token (2.10.0): reading and revealing, at /api/vault/v1. Off until principal_resolver is set; then two tables are part of the schema.')
+                    ->addDefaultsIfNotSet()
+                    ->validate()
+                        ->ifTrue(static fn (array $v): bool => $v['principal_resolver'] !== null && $v['context_policy'] === null)
+                        ->thenInvalid('client_api.principal_resolver needs client_api.context_policy: without it no vault belongs to a context.')
+                    ->end()
+                    ->validate()
+                        ->ifTrue(static fn (array $v): bool => $v['principal_resolver'] === null && ($v['context_policy'] !== null || $v['recent_check'] !== null || $v['token_revoker'] !== null || $v['reveal']))
+                        ->thenInvalid('client_api needs principal_resolver: without it the API is off and the other options do nothing.')
+                    ->end()
+                    ->validate()
+                        ->ifTrue(static fn (array $v): bool => $v['reveal'] && $v['recent_check'] === null)
+                        ->thenInvalid('client_api.reveal needs client_api.recent_check: a bearer token alone never opens a value.')
+                    ->end()
+                    ->children()
+                        ->scalarNode('principal_resolver')
+                            ->info('Service implementing VaultClientPrincipalResolverInterface. Null (default): no route, no service, no table.')
+                            ->defaultNull()
+                            ->cannotBeEmpty()
+                        ->end()
+                        ->scalarNode('context_policy')
+                            ->info('Service implementing VaultClientContextPolicyInterface: which vaults belong to a context. Required with principal_resolver.')
+                            ->defaultNull()
+                            ->cannotBeEmpty()
+                        ->end()
+                        ->scalarNode('context_header')
+                            ->info('Request header with the context key.')
+                            ->defaultValue('X-Vault-Context')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $v): bool => !is_string($v) || preg_match('/^[A-Za-z][A-Za-z0-9-]{0,63}$/D', $v) !== 1 || in_array(strtolower($v), ['authorization', 'x-vault-check', 'x-request-id', 'cookie', 'host', 'content-type'], true))
+                                ->thenInvalid('client_api.context_header must be a header name of its own.')
+                            ->end()
+                        ->end()
+                        ->scalarNode('token_revoker')
+                            ->info('Service implementing VaultClientTokenRevokerInterface: ends the session on POST /logout. Null: the token lives until it expires, and /me says so.')
+                            ->defaultNull()
+                            ->cannotBeEmpty()
+                        ->end()
+                        ->scalarNode('recent_check')
+                            ->info('Service implementing VaultClientRecentCheckInterface: finds the proof behind a check secret. Required by reveal.')
+                            ->defaultNull()
+                            ->cannotBeEmpty()
+                        ->end()
+                        ->integerNode('recent_check_max_age')
+                            ->info('Seconds a proof is good for.')
+                            ->defaultValue(600)->min(60)->max(1800)
+                        ->end()
+                        ->booleanNode('reveal')
+                            ->info('Whether clients can open values. Setting it to true also states that the application audits reveals.')
+                            ->defaultFalse()
+                        ->end()
+                        ->arrayNode('item_limits')
+                            ->info('Different items one person can open through clients, over all devices. Exact, kept in the database; they can be changed but not turned off.')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->arrayNode('read')
+                                    ->addDefaultsIfNotSet()
+                                    ->children()
+                                        ->integerNode('hour')->defaultValue(20)->min(1)->max(10_000)->end()
+                                        ->integerNode('day')->defaultValue(60)->min(1)->max(10_000)->end()
+                                    ->end()
+                                ->end()
+                            ->end()
+                        ->end()
+                        ->arrayNode('budgets')
+                            ->info('Requests per minute (best effort, in a cache pool that all workers share).')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->integerNode('invalid_token')->info('Requests without a valid token, per address.')->defaultValue(60)->min(1)->end()
+                                ->integerNode('token')->info('Requests per session.')->defaultValue(120)->min(1)->end()
+                                ->scalarNode('cache_pool')->defaultValue('cache.app')->cannotBeEmpty()->end()
+                            ->end()
+                        ->end()
                     ->end()
                 ->end()
             ->end();

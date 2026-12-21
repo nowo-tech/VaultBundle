@@ -19,7 +19,6 @@ use Throwable;
 use function array_shift;
 use function array_splice;
 use function count;
-use function max;
 
 /**
  * The event dispatcher of the vault's write services. It holds the change notifications (ITEM_CHANGED, FOLDER_CHANGED,
@@ -40,7 +39,8 @@ use function max;
  *
  * FrankenPHP worker mode (kernel reset off): everything held is request state. The boundary listener releases what was
  * committed and drops the rest at the end of every request / message / command, and empties everything at the start of
- * the next main request; {@see reset()} also empties it at `kernel.reset`.
+ * the next main request; {@see reset()} also empties it at `kernel.reset`. Neither touches a write that is still running
+ * on the stack (2.10.0); its counters are restored in `finally`.
  *
  * @internal
  */
@@ -104,7 +104,7 @@ final class DeferredVaultEventDispatcher implements EventDispatcherInterface, Re
             return $work();
         } finally {
             // @igor-ignore - Per-call depth counter, always restored in finally.
-            $this->forcedHold = max(0, $this->forcedHold - 1);
+            --$this->forcedHold;
         }
     }
 
@@ -159,9 +159,8 @@ final class DeferredVaultEventDispatcher implements EventDispatcherInterface, Re
 
             throw $throwable;
         } finally {
-            // A reset() inside the unit already set it to zero.
             // @igor-ignore - Held only while a write unit runs; emptied when it ends and at every boundary.
-            $this->depth = max(0, $this->depth - 1);
+            --$this->depth;
         }
 
         if ($this->depth === 0) {
@@ -230,10 +229,16 @@ final class DeferredVaultEventDispatcher implements EventDispatcherInterface, Re
 
     /**
      * End of a request, message or command: dispatches the committed notifications and drops the ones whose
-     * transaction never committed (logged as a warning: the data they describe is not in the database).
+     * transaction never committed (logged as a warning: the data they describe is not in the database). A boundary
+     * reached inside a vault write (a listener that runs a command or a main request) is not the end of that write and
+     * changes nothing (2.10.0).
      */
     public function boundary(): void
     {
+        if ($this->isWriting()) {
+            return;
+        }
+
         $this->releaseCommitted();
         $this->dropHeld();
     }
@@ -246,16 +251,17 @@ final class DeferredVaultEventDispatcher implements EventDispatcherInterface, Re
         return count($this->held) + count($this->committed);
     }
 
+    /**
+     * Start of a main request, or `kernel.reset`: nothing stays held. Inside a vault write it changes nothing, like
+     * {@see boundary()} (2.10.0): the notifications of the running unit are released or dropped when it ends.
+     */
     public function reset(): void
     {
-        // @igor-ignore - Held only while a write unit runs; emptied when it ends and at every boundary.
-        $this->queue = [];
-        $this->depth = 0;
-        // @igor-ignore - Per-call depth counter, always restored in finally.
-        $this->forcedHold = 0;
+        if ($this->isWriting()) {
+            return;
+        }
+
         $this->dropHeld();
-        // @igor-ignore - Held until the application's commit; dropped on rollback and at every boundary.
-        $this->held = [];
         if ($this->committed !== []) {
             $this->logger?->warning('nowo_vault: dropped {count} committed change notification(s) that were never dispatched.', ['count' => count($this->committed)]);
         }
@@ -289,6 +295,14 @@ final class DeferredVaultEventDispatcher implements EventDispatcherInterface, Re
             // @igor-ignore - Re-entrancy flag of the release loop; always cleared in finally.
             $this->releasing = false;
         }
+    }
+
+    /**
+     * A write unit or an erasure that holds its notifications is running on the stack.
+     */
+    private function isWriting(): bool
+    {
+        return $this->depth > 0 || $this->forcedHold > 0;
     }
 
     private function dropHeld(): void

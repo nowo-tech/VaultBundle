@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle;
 
 use Nowo\VaultBundle\DependencyInjection\Compiler\BrowserExtensionUserCheckerPass;
+use Nowo\VaultBundle\DependencyInjection\Compiler\ClientApiPortsPass;
 use Nowo\VaultBundle\DependencyInjection\Compiler\ConditionalMappingPass;
 use Nowo\VaultBundle\DependencyInjection\Compiler\CsrfProtectionPass;
 use Nowo\VaultBundle\DependencyInjection\Compiler\ExportLockFactoryPass;
@@ -40,6 +41,7 @@ final class VaultBundle extends Bundle
         $container->addCompilerPass(new ExportLockFactoryPass());
         // 1.19.0: before optimization (decorators and bindings are resolved later).
         $container->addCompilerPass(new VaultPortsPass());
+        $container->addCompilerPass(new ClientApiPortsPass());
         // 1.18.0: before DoctrineBundle's DbalSchemaFilterPass (priority 0), which collects the schema filter tag.
         $container->addCompilerPass(new ConditionalMappingPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
         // 1.19.0: before DoctrineBundle's MiddlewaresPass, which collects the rollback middleware tag.

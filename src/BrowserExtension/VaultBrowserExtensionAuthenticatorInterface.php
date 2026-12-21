@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\BrowserExtension;
 
+use SensitiveParameter;
+
 /**
  * Authenticates browser-extension login requests (username + password).
  *
@@ -14,5 +16,5 @@ interface VaultBrowserExtensionAuthenticatorInterface
     /**
      * Verifies browser extension login credentials and returns the authentication outcome.
      */
-    public function authenticate(string $username, string $password): VaultBrowserExtensionAuthResult;
+    public function authenticate(string $username, #[SensitiveParameter] string $password): VaultBrowserExtensionAuthResult;
 }

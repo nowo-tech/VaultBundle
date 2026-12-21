@@ -76,6 +76,12 @@ final class VaultEntityManager extends EntityManagerDecorator implements ResetIn
      */
     private array $uncommitted = [];
 
+    /** Vault write units open right now ({@see keepWhile()}, 2.10.0). */
+    private int $openUnits = 0;
+
+    /** A boundary was reached while a write unit was open: the manager is dropped when the outermost unit ends. */
+    private bool $resetPostponed = false;
+
     /**
      * @param ManagerRegistry $registry The application's Doctrine registry (the source manager is resolved per call)
      * @param string $sourceManagerName `nowo_vault.database.entity_manager` (the 1.18 manager, default `default`)
@@ -132,6 +138,32 @@ final class VaultEntityManager extends EntityManagerDecorator implements ResetIn
         $this->syncFilters($source, $current);
 
         return $current;
+    }
+
+    /**
+     * Runs one vault write unit and keeps the manager for its whole length (2.10.0): a listener that runs a console
+     * command or a main request inside the unit reaches a boundary, and dropping the manager there would drop the rows the
+     * unit is changing. The reset is not lost: it happens when the outermost unit ends, whatever its outcome.
+     *
+     * @template T
+     *
+     * @param callable(): T $unit
+     *
+     * @return T
+     */
+    public function keepWhile(callable $unit): mixed
+    {
+        // @igor-ignore - Per-call depth counter, always restored in finally.
+        ++$this->openUnits;
+        try {
+            return $unit();
+        } finally {
+            // @igor-ignore - Per-call depth counter, always restored in finally.
+            --$this->openUnits;
+            if ($this->openUnits === 0 && $this->resetPostponed) {
+                $this->reset();
+            }
+        }
     }
 
     /**
@@ -281,10 +313,17 @@ final class VaultEntityManager extends EntityManagerDecorator implements ResetIn
 
     /**
      * Drops the private manager (a unit-of-work boundary or `kernel.reset`); the next call creates a fresh one.
-     * Changes still pending are lost: they are logged as a warning with their entity classes and counts.
+     * Changes still pending are lost: they are logged as a warning with their entity classes and counts. While a vault
+     * write unit is open the drop waits for its end ({@see keepWhile()}, 2.10.0).
      */
     public function reset(): void
     {
+        // @igor-ignore - Set and consumed inside one write unit ({@see keepWhile()}, in finally).
+        $this->resetPostponed = $this->openUnits > 0;
+        if ($this->resetPostponed) {
+            return;
+        }
+
         $current = $this->current;
         // Dropped first, so a failure below can never keep a manager across the boundary (audit NF2-2).
         // @igor-ignore - Boundary drop of the bundle's own manager (no state kept).

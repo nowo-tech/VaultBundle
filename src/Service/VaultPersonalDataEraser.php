@@ -12,6 +12,7 @@ use Doctrine\ORM\Mapping\ManyToManyOwningSideMapping;
 use Doctrine\Persistence\ManagerRegistry;
 use LogicException;
 use Nowo\VaultBundle\Bridge\UserKit\VaultUserKitEraser;
+use Nowo\VaultBundle\ClientApi\Storage\VaultClientTables;
 use Nowo\VaultBundle\Doctrine\VaultEntityManager;
 use Nowo\VaultBundle\Doctrine\VaultExtensionTokenTable;
 use Nowo\VaultBundle\Dto\VaultErasureResult;
@@ -84,6 +85,8 @@ final readonly class VaultPersonalDataEraser implements VaultPersonalDataEraserI
         private ?VaultUserReferenceResolverInterface $users = null,
         /** 1.18.0 (NC-1): token rows through raw SQL while the entity is not mapped. */
         private ?VaultExtensionTokenTable $tokenTable = null,
+        /** 2.10.0: the tables of the client API's limits, also when they are only left from an earlier configuration. */
+        private ?VaultClientTables $clientTables = null,
     ) {
     }
 
@@ -140,7 +143,11 @@ final readonly class VaultPersonalDataEraser implements VaultPersonalDataEraserI
             ? ($this->tokenTable ?? new VaultExtensionTokenTable())->deleteForUser($em, $userId, $this->users?->mapsById() === true, $batchSize)
             : $this->deleteByIds($em, VaultExtensionToken::class, $this->ownedIds($em, VaultExtensionToken::class, 'user', $who, $userId), $batchSize);
 
-        $result = new VaultErasureResult($received, $personal, $grantsCreated, $itemTags + $tagLinks, $items, $folders, $tags, $scopeItems, $scopeFolders, $tokens);
+        $clientUses = $this->clientTables instanceof VaultClientTables
+            ? (int) $this->inBatch($em, fn (EntityManagerInterface $em): int => $this->clientTables->erase($em->getConnection(), $userId))
+            : 0;
+
+        $result = new VaultErasureResult($received, $personal, $grantsCreated, $itemTags + $tagLinks, $items, $folders, $tags, $scopeItems, $scopeFolders, $tokens, $clientUses);
         $this->eventDispatcher?->dispatch(new VaultPersonalDataErasedEvent($userId, $result->toArray(), $this->now()), VaultEvents::PERSONAL_DATA_ERASED);
         ($this->logger ?? new NullLogger())->info('Vault personal data erased.', ['bundle' => 'nowo_vault', 'action' => 'personal_data_erased', 'user_id' => $userId] + $result->toArray());
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Service;
 
 use Nowo\VaultBundle\Dto\PasswordGeneratorOptions;
+use SensitiveParameter;
 
 use function count;
 use function strlen;
@@ -90,7 +91,7 @@ final class VaultPasswordGenerator
     /**
      * Returns a coarse length-based strength label (weak, medium or strong).
      */
-    public function estimateStrength(string $password): string
+    public function estimateStrength(#[SensitiveParameter] string $password): string
     {
         $len = strlen($password);
         if ($len >= 16) {

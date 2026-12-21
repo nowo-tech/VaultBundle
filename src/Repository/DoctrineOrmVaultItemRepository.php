@@ -9,7 +9,9 @@ use Doctrine\ORM\Tools\Pagination\Paginator;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\VaultBundle\Entity\VaultFolder;
 use Nowo\VaultBundle\Entity\VaultItem;
+use Nowo\VaultBundle\Entity\VaultTag;
 use Nowo\VaultBundle\Enum\VaultItemType;
+use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use SortDirection;
 
@@ -17,6 +19,7 @@ use function array_fill_keys;
 use function count;
 use function iterator_to_array;
 use function max;
+use function str_replace;
 
 /**
  * Doctrine ORM repository of vault items.
@@ -60,7 +63,7 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
      */
     public function findById(string $id): ?VaultItem
     {
-        return $this->em()->find(VaultItem::class, $id);
+        return VaultRowLock::isReadableId($id) ? $this->em()->find(VaultItem::class, $id) : null;
     }
 
     /**
@@ -508,6 +511,59 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
         $items = iterator_to_array($paginator, false);
 
         return ['items' => $items, 'total' => count($paginator)];
+    }
+
+    /**
+     * Active items of one personal vault or one scope for a list of the client API (2.10.0), newest change first. No total:
+     * the application may refuse rows afterwards, and a total would tell how many.
+     *
+     * @internal
+     *
+     * @param object|null $creator the personal owner, or null for a scope
+     * @param list<string>|null $onlyIds null: no restriction
+     * @param string|null $search a part of the title and, in a personal vault, of a tag name; never a pattern
+     *
+     * @return list<VaultItem>
+     */
+    public function clientPage(?object $creator, ?string $scope, ?array $onlyIds, ?string $folderId, ?string $tagId, ?VaultItemType $type, ?string $search, int $offset, int $limit): array
+    {
+        if ($onlyIds === []) {
+            return [];
+        }
+
+        $qb = $this->em()->createQueryBuilder()
+            ->select('i')
+            ->from(VaultItem::class, 'i')
+            ->leftJoin('i.tags', 't')->addSelect('t')
+            ->where('i.deletedAt IS NULL')
+            ->orderBy('i.updatedAt', SortDirection::Descending)
+            ->addOrderBy('i.id', SortDirection::Ascending)
+            ->setFirstResult($offset)
+            ->setMaxResults($limit);
+        if ($creator !== null) {
+            $qb->andWhere('i.creator = :creator')->andWhere('i.ownerScope IS NULL')->setParameter('creator', $this->userParameter($creator));
+        } else {
+            $qb->andWhere('i.ownerScope = :scope')->setParameter('scope', $scope);
+        }
+        if ($onlyIds !== null) {
+            $qb->andWhere('i.id IN (:onlyIds)')->setParameter('onlyIds', $onlyIds);
+        }
+        if ($folderId !== null) {
+            $qb->andWhere('i.folder = :folderId')->setParameter('folderId', $folderId);
+        }
+        if ($tagId !== null) {
+            $qb->innerJoin('i.tags', 'ft')->andWhere('ft.id = :tagId')->setParameter('tagId', $tagId);
+        }
+        if ($type instanceof VaultItemType) {
+            $qb->andWhere('i.itemType = :type')->setParameter('type', $type);
+        }
+        if ($search !== null) {
+            $title = "LOWER(i.title) LIKE :q ESCAPE '!'";
+            $qb->andWhere($creator === null ? $title : '(' . $title . ' OR EXISTS (SELECT st.id FROM ' . VaultTag::class . " st WHERE st MEMBER OF i.tags AND LOWER(st.name) LIKE :q ESCAPE '!'))")
+                ->setParameter('q', '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)) . '%');
+        }
+
+        return iterator_to_array(new Paginator($qb->getQuery(), fetchJoinCollection: true), false);
     }
 
     /**

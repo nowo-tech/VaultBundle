@@ -32,6 +32,7 @@ use function array_fill_keys;
 use function array_filter;
 use function array_keys;
 use function array_map;
+use function array_merge;
 use function array_unique;
 use function array_values;
 use function in_array;
@@ -100,15 +101,47 @@ final readonly class VaultAccessGuard
         }
 
         $permission = $this->effectiveFolderPermission($user, $folder);
-        if ($permission === false) {
-            return false;
-        }
+
+        return $permission !== false && $this->mayWithFolder($user, $folder, $permission, $action);
+    }
+
+    private function mayWithFolder(UserInterface $user, VaultFolder $folder, ?VaultPermission $permission, VaultAccessAction $action): bool
+    {
         $granted = $this->actionAllowed($permission, $action);
 
         $event = new VaultFolderAccessCheckEvent($user, $folder, $action, $granted, $this->origins?->current());
         $this->eventDispatcher->dispatch($event, VaultEvents::FOLDER_ACCESS_CHECK);
 
         return $event->isGranted();
+    }
+
+    /**
+     * What the user may do with each folder (2.10.0), with one grant query for the whole list. The same rules and questions as
+     * {@see self::canAccessFolder()} and {@see self::canOrganiseFolder()}.
+     *
+     * @param list<VaultFolder> $folders
+     *
+     * @return array<string, array{view: bool, organise: bool, trash: bool}> folder id => rights
+     *
+     * @internal
+     */
+    public function resolveFolderRights(UserInterface $user, array $folders): array
+    {
+        $rights = [];
+        $grants = $this->isForeignUser($user) ? [] : $this->activeGrants($user, VaultResourceType::Folder, array_map(static fn (VaultFolder $folder): string => $folder->getId(), $folders));
+        foreach ($folders as $folder) {
+            $permission = $this->isForeignUser($user) ? false : $this->effectiveFolderPermission($user, $folder, $grants);
+            $owner      = $folder->getOwner();
+            $may        = fn (VaultAccessAction $action): bool => $permission !== false && $this->mayWithFolder($user, $folder, $permission, $action);
+
+            $rights[$folder->getId()] = [
+                'view'     => $may(VaultAccessAction::View),
+                'organise' => $may(VaultAccessAction::Edit) && ($owner->isScope() ? $may(VaultAccessAction::Share) : $owner->isUser($user)),
+                'trash'    => $may(VaultAccessAction::Delete),
+            ];
+        }
+
+        return $rights;
     }
 
     /**
@@ -291,8 +324,10 @@ final readonly class VaultAccessGuard
 
     /**
      * Effective permission on a folder: owner Admin, scope baseline (false for a non-member), active folder grants.
+     *
+     * @param list<VaultGrant>|null $grants preloaded active grants of the user on folders; null = load for this folder
      */
-    private function effectiveFolderPermission(UserInterface $user, VaultFolder $folder): VaultPermission|false|null
+    private function effectiveFolderPermission(UserInterface $user, VaultFolder $folder, ?array $grants = null): VaultPermission|false|null
     {
         $owner = $folder->getOwner();
         if (!$owner->isScope()) {
@@ -309,8 +344,10 @@ final readonly class VaultAccessGuard
             $permission = $access->baseline;
         }
 
-        foreach ($this->activeGrants($user, VaultResourceType::Folder, $folder->getId()) as $grant) {
-            $permission = $this->maxPermission($permission, $grant->getPermission());
+        foreach ($grants ?? $this->activeGrants($user, VaultResourceType::Folder, [$folder->getId()]) as $grant) {
+            if ($grant->getResourceId() === $folder->getId()) {
+                $permission = $this->maxPermission($permission, $grant->getPermission());
+            }
         }
 
         return $permission;
@@ -400,11 +437,13 @@ final readonly class VaultAccessGuard
     }
 
     /**
-     * Active grants of the user (or teams) on one resource.
+     * Active grants of the user (or teams) on resources of one type.
+     *
+     * @param list<string> $resourceIds
      *
      * @return list<VaultGrant>
      */
-    private function activeGrants(UserInterface $user, VaultResourceType $type, string $resourceId): array
+    private function activeGrants(UserInterface $user, VaultResourceType $type, array $resourceIds): array
     {
         $userId = UserIdResolver::getId($user);
         if ($userId === null) {
@@ -414,8 +453,8 @@ final readonly class VaultAccessGuard
         $now     = $this->now();
         $teamIds = $this->teamMembershipResolver->getTeamIdsForUser($user);
         $grants  = $this->grantRepository instanceof VaultGrantExpiryRepositoryInterface
-            ? $this->grantRepository->findActiveForGrantees($type === VaultResourceType::Item ? [$resourceId] : [], $type === VaultResourceType::Folder ? [$resourceId] : [], $userId, $teamIds, $now)
-            : $this->legacyGrants($userId, $teamIds, $type, $resourceId);
+            ? $this->grantRepository->findActiveForGrantees($type === VaultResourceType::Item ? $resourceIds : [], $type === VaultResourceType::Folder ? $resourceIds : [], $userId, $teamIds, $now)
+            : array_merge(...array_map(fn (string $resourceId): array => $this->legacyGrants($userId, $teamIds, $type, $resourceId), $resourceIds));
 
         return array_values(array_filter($grants, static fn (VaultGrant $grant): bool => $grant->isActiveAt($now)));
     }

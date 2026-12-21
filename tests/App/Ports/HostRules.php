@@ -19,9 +19,12 @@ final class HostRules
     /** @var array<string, list<string>> */
     public const TEAMS = ['carol@example.com' => ['team-1'], 'erin@example.com' => ['team-2']];
 
+    /** @var list<string> `feature:identifier` pairs a test closes (2.10.0) */
+    public static array $refused = [];
+
     public static function allows(string $feature, ?string $identifier, array $roles): bool
     {
-        if ($identifier === null || !in_array('ROLE_USER', $roles, true)) {
+        if ($identifier === null || !in_array('ROLE_USER', $roles, true) || in_array($feature . ':' . $identifier, self::$refused, true)) {
             return false;
         }
 

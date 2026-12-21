@@ -15,11 +15,25 @@ use Nowo\VaultBundle\BrowserExtension\DefaultVaultBrowserExtensionAuthenticator;
 use Nowo\VaultBundle\BrowserExtension\VaultBrowserExtensionAuthenticatorInterface;
 use Nowo\VaultBundle\BrowserExtension\VaultBrowserExtensionLoginRateLimiter;
 use Nowo\VaultBundle\BrowserExtension\VaultBrowserExtensionResponseFactory;
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientContextPolicyInterface;
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientPrincipalResolverInterface;
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientRecentCheckInterface;
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientTokenRevokerInterface;
+use Nowo\VaultBundle\ClientApi\Storage\VaultClientTables;
+use Nowo\VaultBundle\ClientApi\VaultClientApiController;
+use Nowo\VaultBundle\ClientApi\VaultClientApiGuard;
+use Nowo\VaultBundle\ClientApi\VaultClientApiListener;
+use Nowo\VaultBundle\ClientApi\VaultClientApiRouteLoader;
+use Nowo\VaultBundle\ClientApi\VaultClientBudget;
+use Nowo\VaultBundle\ClientApi\VaultClientItemLimiter;
+use Nowo\VaultBundle\ClientApi\VaultClientReader;
 use Nowo\VaultBundle\Command\CheckDowngradeCommand;
+use Nowo\VaultBundle\Command\PurgeClientItemUsesCommand;
 use Nowo\VaultBundle\Config\VaultRuntimeConfigProvider;
 use Nowo\VaultBundle\Config\VaultRuntimeConfigWriter;
 use Nowo\VaultBundle\Controller\VaultExportController;
 use Nowo\VaultBundle\DependencyInjection\Compiler\BrowserExtensionUserCheckerPass;
+use Nowo\VaultBundle\DependencyInjection\Compiler\ClientApiPortsPass;
 use Nowo\VaultBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
 use Nowo\VaultBundle\DependencyInjection\Compiler\VaultCommitTrackingPass;
 use Nowo\VaultBundle\DependencyInjection\Compiler\VaultPortsPass;
@@ -101,6 +115,8 @@ use Nowo\VaultBundle\Service\VaultPersonalDataEraserInterface;
 use Nowo\VaultBundle\Service\VaultPersonalDataExporter;
 use Nowo\VaultBundle\Service\VaultPersonalDataExporterInterface;
 use Nowo\VaultBundle\Service\VaultPersonalExportStreamer;
+use Nowo\VaultBundle\Service\VaultScopeItemLister;
+use Nowo\VaultBundle\Service\VaultSharedItemResolver;
 use Nowo\VaultBundle\Service\VaultTagCommands;
 use Nowo\VaultBundle\Service\VaultTagCommandsInterface;
 use Nowo\VaultBundle\Service\VaultTagService;
@@ -109,7 +125,9 @@ use Nowo\VaultBundle\Support\DoctrineVaultUserReferenceResolver;
 use Nowo\VaultBundle\Support\VaultUserClassPolicy;
 use Nowo\VaultBundle\Support\VaultUserLocator;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
+use Nowo\VaultBundle\Support\VaultUserRefResolver;
 use Nowo\VaultBundle\Ui\VaultPages;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\ClassExistenceResource;
@@ -126,6 +144,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Core\User\UserCheckerInterface;
 
 use function array_column;
+use function array_filter;
 use function array_key_exists;
 use function array_merge;
 use function in_array;
@@ -345,6 +364,7 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $this->registerSearchKit($config['search_kit'], (bool) $config['scopes']['enabled'], $container, $emRef, $registryRef, $emName);
         $this->registerUserKit($config['personal_data'], $container);
         $this->registerConflictAnswer($container, $config['conflict_response']);
+        $this->registerClientApi($container, $config['client_api'], $prefix, (int) $config['max_attachment_bytes'], $emRef);
 
         // 1.18.0 (NC-1): raw access to the token table while its entity is not mapped (conditional_mapping).
         $container->setDefinition(VaultExtensionTokenTable::class, (new Definition(VaultExtensionTokenTable::class))
@@ -762,6 +782,102 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             }
             $container->setAlias($interface, $class);
         }
+    }
+
+    /**
+     * 2.10.0: the client API. Off (no `principal_resolver`): an empty route loader, and the two table names for the
+     * personal-data services, which erase and export rows an earlier configuration left. On: the routes, their services, the
+     * exact item limit of {@see VaultClientItems} and the tables in the schema.
+     *
+     * @param array{principal_resolver: string|null, context_policy: string|null, context_header: string, token_revoker: string|null, recent_check: string|null, recent_check_max_age: int, reveal: bool, item_limits: array{read: array{hour: int, day: int}}, budgets: array{invalid_token: int, token: int, cache_pool: string}} $api
+     */
+    private function registerClientApi(ContainerBuilder $container, array $api, string $prefix, int $maxAttachmentBytes, Reference $emRef): void
+    {
+        $enabled = $api['principal_resolver'] !== null;
+        $container->setDefinition(VaultClientApiRouteLoader::class, (new Definition(VaultClientApiRouteLoader::class, [$enabled]))->addTag('routing.loader'));
+        $tables = $container->setDefinition(VaultClientTables::class, new Definition(VaultClientTables::class, [$prefix, $enabled]));
+        if (!$enabled) {
+            return;
+        }
+        $tables->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
+
+        $ports = array_filter([
+            'principal_resolver' => [$api['principal_resolver'], VaultClientPrincipalResolverInterface::class],
+            'context_policy'     => [$api['context_policy'], VaultClientContextPolicyInterface::class],
+            'recent_check'       => [$api['recent_check'], VaultClientRecentCheckInterface::class],
+            'token_revoker'      => [$api['token_revoker'], VaultClientTokenRevokerInterface::class],
+            'budgets.cache_pool' => [$api['budgets']['cache_pool'], CacheItemPoolInterface::class],
+        ], static fn (array $port): bool => $port[0] !== null);
+        $container->setParameter(ClientApiPortsPass::PARAMETER, $ports);
+
+        $port    = static fn (string $name): ?Reference => isset($ports[$name]) ? new Reference((string) $ports[$name][0]) : null;
+        $clock   = new Reference(ClockInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $logger  = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $access  = new Reference(VaultPortsPass::GATE_PREFIX . 'access_checker');
+        $origins = new Reference(VaultClientOriginStack::class);
+
+        $container->setDefinition(VaultClientBudget::class, new Definition(VaultClientBudget::class, [$port('budgets.cache_pool'), $api['budgets']['invalid_token'], $api['budgets']['token'], $clock]));
+        $container->setDefinition(VaultClientItemLimiter::class, new Definition(VaultClientItemLimiter::class, [
+            $emRef,
+            new Reference(VaultClientTables::class),
+            $api['item_limits'],
+            new Reference('event_dispatcher'),
+            $origins,
+            $clock,
+            $logger,
+        ]));
+        $container->getDefinition(VaultClientItems::class)->setArgument('$itemLimiter', new Reference(VaultClientItemLimiter::class));
+
+        $container->setDefinition(VaultClientApiGuard::class, (new Definition(VaultClientApiGuard::class))
+            ->setArgument('$principals', $port('principal_resolver'))
+            ->setArgument('$contexts', $port('context_policy'))
+            ->setArgument('$budget', new Reference(VaultClientBudget::class))
+            ->setArgument('$refs', new Reference(VaultUserRefResolver::class))
+            ->setArgument('$references', new Reference(VaultUserReferenceResolverInterface::class))
+            ->setArgument('$access', $access)
+            ->setArgument('$contextHeader', $api['context_header'])
+            ->setArgument('$reveal', $api['reveal'])
+            ->setArgument('$recentCheck', $port('recent_check'))
+            ->setArgument('$recentCheckMaxAge', $api['recent_check_max_age'])
+            ->setArgument('$revoker', $port('token_revoker'))
+            ->setArgument('$eventDispatcher', new Reference('event_dispatcher'))
+            ->setArgument('$clock', $clock)
+            ->setArgument('$logger', $logger));
+        $container->setDefinition(VaultClientReader::class, (new Definition(VaultClientReader::class))
+            ->setArgument('$entityManager', $emRef)
+            ->setArgument('$items', new Reference(DoctrineOrmVaultItemRepository::class))
+            ->setArgument('$folders', new Reference(DoctrineOrmVaultFolderRepository::class))
+            ->setArgument('$tags', new Reference(DoctrineOrmVaultTagRepository::class))
+            ->setArgument('$grants', new Reference(DoctrineOrmVaultGrantRepository::class))
+            ->setArgument('$sharedItems', new Reference(VaultSharedItemResolver::class))
+            ->setArgument('$scopeItems', new Reference(VaultScopeItemLister::class))
+            ->setArgument('$guard', new Reference(VaultAccessGuard::class))
+            ->setArgument('$access', $access)
+            ->setArgument('$contexts', $port('context_policy'))
+            ->setArgument('$details', new Reference(VaultClientItems::class))
+            ->setArgument('$refs', new Reference(VaultUserRefResolver::class))
+            ->setArgument('$origins', $origins)
+            ->setArgument('$eventDispatcher', new Reference('event_dispatcher')));
+        // Public for the router; without the controller tags, like the bundle's other controllers (REQ-SF-004 rule 7).
+        $container->setDefinition(VaultClientApiController::class, (new Definition(VaultClientApiController::class))
+            ->setPublic(true)
+            ->setArgument('$guard', new Reference(VaultClientApiGuard::class))
+            ->setArgument('$reader', new Reference(VaultClientReader::class))
+            ->setArgument('$items', new Reference(VaultClientItems::class))
+            ->setArgument('$contexts', $port('context_policy'))
+            ->setArgument('$readLimit', $api['item_limits']['read'])
+            ->setArgument('$recentCheckMaxAge', $api['recent_check_max_age'])
+            ->setArgument('$maxAttachmentBytes', $maxAttachmentBytes));
+        $container->setDefinition(VaultClientApiListener::class, (new Definition(VaultClientApiListener::class, [
+            new Reference(VaultConflictListener::class),
+            new Reference('profiler', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'method' => 'onRequest', 'priority' => VaultClientApiListener::REQUEST_PRIORITY])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::EXCEPTION, 'method' => 'onRefusal', 'priority' => VaultClientApiListener::REFUSAL_PRIORITY])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::EXCEPTION, 'method' => 'onFailure', 'priority' => VaultClientApiListener::FAILURE_PRIORITY])
+            ->addTag('kernel.event_listener', ['event' => KernelEvents::RESPONSE, 'method' => 'onResponse', 'priority' => VaultClientApiListener::RESPONSE_PRIORITY]));
+        $container->setDefinition(PurgeClientItemUsesCommand::class, (new Definition(PurgeClientItemUsesCommand::class, [$emRef, new Reference(VaultClientTables::class), $clock]))
+            ->addTag('console.command'));
     }
 
     /**

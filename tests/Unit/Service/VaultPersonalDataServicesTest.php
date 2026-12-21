@@ -26,9 +26,9 @@ final class VaultPersonalDataServicesTest extends TestCase
 {
     public function testErasureResultCounts(): void
     {
-        $result = new VaultErasureResult(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
-        self::assertSame(55, $result->total());
-        self::assertSame(['grants_received', 'grants_on_personal', 'grants_created_anonymised', 'item_tags', 'items', 'folders', 'tags', 'scope_items_anonymised', 'scope_folders_anonymised', 'extension_tokens'], array_keys($result->toArray()));
+        $result = new VaultErasureResult(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+        self::assertSame(66, $result->total());
+        self::assertSame(['grants_received', 'grants_on_personal', 'grants_created_anonymised', 'item_tags', 'items', 'folders', 'tags', 'scope_items_anonymised', 'scope_folders_anonymised', 'extension_tokens', 'client_item_uses'], array_keys($result->toArray()));
         self::assertSame(0, (new VaultErasureResult())->total());
     }
 

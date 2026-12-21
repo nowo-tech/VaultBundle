@@ -1,0 +1,377 @@
+openapi: 3.1.0
+info:
+  title: Vault client API
+  version: '1'
+  description: |
+    Bearer-token API for native clients (desktop, mobile) of an application that installs nowo-tech/vault-bundle 2.10 or
+    later. It reads names and rights, and opens one item at a time. It exists only when the application sets
+    `nowo_vault.client_api.principal_resolver`. No session, no cookie, no CORS.
+
+    Order of the checks: token, scope, context, access, feature, recent check, body, ids. An id of another context, of
+    somebody else, unknown or trashed gives the same 404. Guide: docs/USAGE.md, "Client API".
+servers:
+  - url: /api/vault/v1
+security:
+  - bearer: []
+paths:
+  /me:
+    get:
+      operationId: me
+      summary: The person, the contexts, and what this session can use
+      description: Needs any vault scope. The context header is optional here; without it no feature is on.
+      parameters:
+        - { $ref: '#/components/parameters/OptionalContext' }
+        - { $ref: '#/components/parameters/RequestId' }
+      responses:
+        '200':
+          description: The profile. It never says whether a check secret is still good.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /vaults:
+    get:
+      operationId: vaults
+      summary: The vaults of the context
+      description: Scope `vault:read`.
+      parameters:
+        - { $ref: '#/components/parameters/Context' }
+        - { $ref: '#/components/parameters/RequestId' }
+      responses:
+        '200':
+          description: The vaults
+          content: { application/json: { schema: { $ref: '#/components/schemas/Vaults' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /items:
+    get:
+      operationId: items
+      summary: One page of active items of one vault, newest change first
+      description: |
+        Scope `vault:read`. Rows the application refuses are left out, so a page can be shorter than `pageSize` while
+        `hasMore` is true. There is no total. `shared` lists items that colleagues shared one by one from their own vaults;
+        items that are only reached through a shared folder are not in it.
+      parameters:
+        - { $ref: '#/components/parameters/Context' }
+        - { $ref: '#/components/parameters/RequestId' }
+        - { $ref: '#/components/parameters/Vault' }
+        - { name: folder, in: query, description: Folder id of the same vault, schema: { type: string, format: uuid } }
+        - { name: tag, in: query, description: Tag id of the same vault, schema: { type: string, format: uuid } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/ItemType' } }
+        - { name: q, in: query, description: 'Part of a title and, in the personal vault, of a tag name', schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: state, in: query, schema: { type: string, enum: [active], default: active } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200':
+          description: The page
+          content: { application/json: { schema: { $ref: '#/components/schemas/Items' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /items/{id}:
+    get:
+      operationId: item
+      summary: One active item, its fields without values, and the person's rights
+      description: Scope `vault:read`.
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/Context' }
+        - { $ref: '#/components/parameters/RequestId' }
+      responses:
+        '200':
+          description: The item
+          content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /items/{id}/reveal:
+    post:
+      operationId: reveal
+      summary: The value of one field, or of every field that is not secret
+      description: |
+        Scopes `vault:read` and `vault:reveal`, and the check secret. The item counts in the person's limit of opened items,
+        also when a later step fails.
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/Context' }
+        - { $ref: '#/components/parameters/Check' }
+        - { $ref: '#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RevealRequest' } } }
+      responses:
+        '200':
+          description: The value. Never cached.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/RevealedField' }
+                  - { $ref: '#/components/schemas/RevealedDetails' }
+        default: { $ref: '#/components/responses/Error' }
+  /folders:
+    get:
+      operationId: folders
+      summary: The folders of a vault that the person may see
+      description: Scope `vault:read`. Always empty for `shared`.
+      parameters:
+        - { $ref: '#/components/parameters/Context' }
+        - { $ref: '#/components/parameters/RequestId' }
+        - { $ref: '#/components/parameters/Vault' }
+      responses:
+        '200':
+          description: The folders
+          content: { application/json: { schema: { $ref: '#/components/schemas/Folders' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /tags:
+    get:
+      operationId: tags
+      summary: The tags of a vault that the person may see
+      description: Scope `vault:read`. Always empty for `shared`.
+      parameters:
+        - { $ref: '#/components/parameters/Context' }
+        - { $ref: '#/components/parameters/RequestId' }
+        - { $ref: '#/components/parameters/Vault' }
+      responses:
+        '200':
+          description: The tags
+          content: { application/json: { schema: { $ref: '#/components/schemas/Tags' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /logout:
+    post:
+      operationId: logout
+      summary: Ends this session at the application
+      description: Any scope, no context. Without a token revoker (`serverLogout` false in `/me`) the token lives until it expires.
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+      responses:
+        '204': { description: Signed out }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, description: At most 4096 bytes. The application gives it out. }
+  parameters:
+    Context:
+      name: X-Vault-Context
+      in: header
+      required: true
+      description: Key of the context, from `/me`. The application can choose another header name (`client_api.context_header`).
+      schema: { type: string, maxLength: 128 }
+    OptionalContext:
+      name: X-Vault-Context
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+    Check:
+      name: X-Vault-Check
+      in: header
+      required: true
+      description: The check secret the application gave the client after the person proved who they are.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{8,128}$' }
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Vault:
+      name: vault
+      in: query
+      required: true
+      description: '`personal`, `shared` or a scope key, from `/vaults`'
+      schema: { type: string }
+  responses:
+    Error:
+      description: Refused. `Retry-After` comes with 429 and with `CONFLICT_001`.
+      headers:
+        X-Request-Id: { schema: { type: string } }
+        Retry-After: { schema: { type: integer } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [ok, error, requestId]
+      properties:
+        ok: { const: false }
+        error: { $ref: '#/components/schemas/ErrorCode' }
+        requestId: { type: string }
+        fields: { type: array, items: { type: string }, description: 'Names of what was refused, with 422' }
+        kind: { type: string, enum: [read], description: With `item_limit` }
+    ErrorCode:
+      type: string
+      enum:
+        - CONFLICT_001
+        - CONFLICT_002
+        - context_forbidden
+        - context_required
+        - feature_forbidden
+        - insufficient_scope
+        - invalid_context
+        - invalid_json
+        - invalid_token
+        - item_limit
+        - method_not_allowed
+        - module_forbidden
+        - not_found
+        - payload_too_large
+        - rate_limited
+        - recent_check_required
+        - request_refused
+        - server_error
+        - unavailable
+        - unknown_field
+        - unsupported_media_type
+        - validation_failed
+    ItemType:
+      type: string
+      enum: [login, secure_note, credit_card, contact, id_card, drivers_license, passport, document]
+    Permission:
+      type: string
+      enum: [read, write, admin]
+    Me:
+      type: object
+      required: [ok, apiVersion, user, scopes, context, contexts, features, check, limits, serverLogout]
+      properties:
+        ok: { const: true }
+        apiVersion: { const: '1' }
+        user:
+          type: object
+          required: [id, name]
+          properties: { id: { type: string, description: Public id }, name: { type: string } }
+        scopes: { type: array, items: { type: string, enum: ['vault:read', 'vault:reveal', 'vault:write'] } }
+        context: { type: [string, 'null'] }
+        contexts:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties: { key: { type: string }, label: { type: string } }
+        features:
+          type: object
+          required: [reveal, writes, attachments, sharing]
+          properties: { reveal: { type: boolean }, writes: { type: boolean }, attachments: { type: boolean }, sharing: { type: boolean } }
+        check:
+          type: object
+          required: [maxAgeSeconds]
+          properties: { maxAgeSeconds: { type: integer } }
+        limits:
+          type: object
+          required: [titleLength, tagLength, attachmentBytes, pageSize, itemsReadPerHour, itemsReadPerDay]
+          properties:
+            titleLength: { type: integer }
+            tagLength: { type: integer }
+            attachmentBytes: { type: integer }
+            pageSize: { type: integer }
+            itemsReadPerHour: { type: integer }
+            itemsReadPerDay: { type: integer }
+        serverLogout: { type: boolean }
+    Vaults:
+      type: object
+      required: [ok, vaults]
+      properties:
+        ok: { const: true }
+        vaults: { type: array, items: { $ref: '#/components/schemas/Vault' } }
+    Vault:
+      type: object
+      required: [key, kind, label, can]
+      properties:
+        key: { type: string }
+        kind: { type: string, enum: [personal, shared, scope] }
+        label: { type: string }
+        can: { type: object, required: [create], properties: { create: { type: boolean } } }
+    Items:
+      type: object
+      required: [ok, items, page, pageSize, hasMore]
+      properties:
+        ok: { const: true }
+        items: { type: array, items: { $ref: '#/components/schemas/ItemRow' } }
+        page: { type: integer }
+        pageSize: { type: integer }
+        hasMore: { type: boolean }
+    ItemRow:
+      type: object
+      required: [id, vault, type, title, folderId, tags, updatedAt, deletedAt, permission]
+      properties: &row
+        id: { type: string, format: uuid }
+        vault: { type: string }
+        type: { $ref: '#/components/schemas/ItemType' }
+        title: { type: string }
+        folderId: { type: [string, 'null'], description: Always null in `shared` }
+        tags: { type: array, items: { type: string }, description: Always empty in `shared` }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: 'null' }
+        permission: { $ref: '#/components/schemas/Permission' }
+    Item:
+      type: object
+      required: [ok, item]
+      properties:
+        ok: { const: true }
+        item: { $ref: '#/components/schemas/ItemView' }
+    ItemView:
+      type: object
+      required: [id, vault, type, title, folderId, tags, updatedAt, deletedAt, permission, editToken, secretChangedAt, fields, attachment, can]
+      properties:
+        <<: *row
+        editToken: { type: string }
+        secretChangedAt: { type: [string, 'null'], format: date-time }
+        fields:
+          type: array
+          items:
+            type: object
+            required: [name, secret, filled]
+            properties: { name: { type: string }, secret: { type: boolean }, filled: { type: boolean } }
+        attachment:
+          type: object
+          required: [filled, approxBytes]
+          properties: { filled: { type: boolean }, approxBytes: { type: [integer, 'null'] } }
+        can:
+          type: object
+          required: [reveal, edit, organise, trash, share]
+          properties: { reveal: { type: boolean }, edit: { type: boolean }, organise: { type: boolean }, trash: { type: boolean }, share: { type: boolean } }
+    RevealRequest:
+      type: object
+      additionalProperties: false
+      required: [field, purpose]
+      properties:
+        field: { type: string, description: 'A field name of the item, or `details` for every field that is not secret' }
+        purpose: { type: string, enum: [show, copy] }
+    RevealedField:
+      type: object
+      required: [ok, field, purpose, value]
+      properties:
+        ok: { const: true }
+        field: { type: string }
+        purpose: { type: string, enum: [show, copy] }
+        value: { oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+    RevealedDetails:
+      type: object
+      required: [ok, field, purpose, values]
+      properties:
+        ok: { const: true }
+        field: { const: details }
+        purpose: { type: string, enum: [show, copy] }
+        values: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: array, items: { type: string } }] } }
+    Folders:
+      type: object
+      required: [ok, folders]
+      properties:
+        ok: { const: true }
+        folders: { type: array, items: { $ref: '#/components/schemas/Folder' } }
+    Folder:
+      type: object
+      required: [id, name, parentId, shared, can]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        parentId: { type: [string, 'null'], description: Null also when the person cannot see the parent }
+        shared: { type: boolean }
+        can: { type: object, required: [organise, trash], properties: { organise: { type: boolean }, trash: { type: boolean } } }
+    Tags:
+      type: object
+      required: [ok, tags]
+      properties:
+        ok: { const: true }
+        tags:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties: { id: { type: string, format: uuid }, name: { type: string } }
