@@ -149,7 +149,7 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         $sent = new HiddenInput(['title' => $title, 'fields' => $payload, 'tags' => $tagNames]);
 
         return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $type, $sent, $folderId, $allowSharedFolder): VaultItemView {
-            $owner                                                       = $this->targetVault($user, $ownerKey);
+            $owner                                                        = $this->targetVault($user, $ownerKey);
             ['title' => $title, 'fields' => $fields, 'tags' => $tagNames] = $sent->values();
 
             $input = new HiddenInput([

@@ -113,7 +113,7 @@ final readonly class VaultItemCreator
         return $item;
     }
 
-    private function dispatchCreated(#[SensitiveParameter] VaultItem $item,UserInterface $actor): void
+    private function dispatchCreated(#[SensitiveParameter] VaultItem $item, UserInterface $actor): void
     {
         $this->eventDispatcher?->dispatch(new VaultItemChangeEvent(
             UserIdResolver::getId($actor),

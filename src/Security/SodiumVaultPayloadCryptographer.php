@@ -63,7 +63,7 @@ final readonly class SodiumVaultPayloadCryptographer implements VaultPayloadCryp
         if ($json === false) {
             throw new JsonException(json_last_error_msg(), json_last_error());
         }
-        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        $nonce  = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $cipher = sodium_crypto_secretbox($json, $nonce, $this->key);
 
         return base64_encode($nonce . $cipher);

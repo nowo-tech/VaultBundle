@@ -107,7 +107,7 @@ final readonly class VaultItemUpdater
      *
      * @internal host code calls {@see VaultItemCommandsInterface::move()}
      */
-    public function move(#[SensitiveParameter] VaultItem $item,?VaultFolder $folder, ?object $actor = null): VaultItem
+    public function move(#[SensitiveParameter] VaultItem $item, ?VaultFolder $folder, ?object $actor = null): VaultItem
     {
         if ($item->getFolder()?->getId() === $folder?->getId()) {
             return $item;
