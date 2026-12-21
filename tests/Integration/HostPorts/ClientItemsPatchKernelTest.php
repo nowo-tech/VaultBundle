@@ -14,7 +14,6 @@ use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultItemChangeEvent;
-use Nowo\VaultBundle\Event\VaultTagChangeEvent;
 use Nowo\VaultBundle\Exception\VaultActionForbiddenException;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultInvalidFieldsException;
@@ -243,12 +242,11 @@ final class ClientItemsPatchKernelTest extends KernelTestCase
     }
 
     #[Test]
-    public function aFailingTagEventSavesNothing(): void
+    public function aFailingListenerInsideTheUnitSavesNothing(): void
     {
         $this->bootClientVariant('private_id_new_worker');
-        $item  = $this->items()->create($this->ref('alice'), VaultItemType::Login, 'T', self::PAYLOAD);
-        $fails = static fn (VaultTagChangeEvent $event): never => throw new RuntimeException('listener');
-        // A question asked inside the unit fails: here, the last access check.
+        $item = $this->items()->create($this->ref('alice'), VaultItemType::Login, 'T', self::PAYLOAD);
+        // The checks before the lock pass; one of the checks on the locked row fails.
         $asked = 0;
         $this->dispatcher()->addListener(VaultEvents::ITEM_ACCESS_CHECK, static function () use (&$asked): void {
             if (++$asked > 3) {
@@ -258,7 +256,6 @@ final class ClientItemsPatchKernelTest extends KernelTestCase
         $this->assertThrows(RuntimeException::class, fn (): mixed => $this->clientItems()->patch($this->call('alice'), $this->own('alice'), $item->id, $item->editToken, VaultItemPatch::none()->withTitle('Lost')->withTags(['lost'])));
         self::assertSame(['T', []], [$this->query()->findById($item->id)?->title, $this->query()->findById($item->id)?->tagNames]);
         self::assertNull($this->origins()->current());
-        unset($fails);
     }
 
     #[Test]
