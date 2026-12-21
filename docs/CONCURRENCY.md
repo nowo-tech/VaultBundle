@@ -214,6 +214,10 @@ request saved too.
 The limit holds at every isolation level. Keep the default one: with `SERIALIZABLE` on MariaDB, or `REPEATABLE READ` or
 `SERIALIZABLE` as the session default on PostgreSQL, most parallel reveals of **one** person fail with 503.
 
+MariaDB 11.6.2 and later turn `innodb_snapshot_isolation` on: a transaction that waited for a row somebody else changed ends
+with error 1020 instead of going on. The limit and the erasure do not depend on it. The other writes of the vault then
+answer `CONFLICT_001` or `TransientStorageFailure` more often, nothing is saved, and the request can be repeated.
+
 A transaction that is already open, a lock timeout or any other storage error refuses the reveal (503). Do not call
 `VaultClientItemsInterface::reveal()` inside a transaction: with the API on it throws
 `VaultItemLimitUnavailableException`. The budgets of requests a minute are best effort in the cache, like the other

@@ -188,7 +188,9 @@ jobs:
       # 2.10: TimeTrackBundle (optional, never in composer.json / composer.lock) runs the client API example of docs/USAGE.md.
       - name: TimeTrackBundle (documented source of tokens)
         if: env.HEAVY == 'true'
-        run: .github/ci/time-track.sh
+        run: |
+          .github/ci/time-track.sh
+          vendor/bin/phpunit --no-coverage --fail-on-skipped tests/Integration/TimeTrack
 
       - name: Composer audit (Critical/High)
         if: env.HEAVY == 'true'
