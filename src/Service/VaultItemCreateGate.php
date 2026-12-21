@@ -16,6 +16,7 @@ use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultItemCreateCheckEvent;
 use Nowo\VaultBundle\Exception\VaultItemCreateDeniedException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
@@ -49,6 +50,7 @@ final readonly class VaultItemCreateGate
         private ?EventDispatcherInterface $eventDispatcher = null,
         private ?VaultUserReferenceResolverInterface $users = null,
         private ?string $managerName = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -70,6 +72,7 @@ final readonly class VaultItemCreateGate
             $actorId,
             $type,
             fn (): int => $scope !== null ? $this->countForScope($scope, $owner->key()) : $this->countForUser($actor, $owner->key()),
+            $this->origins?->current(),
         );
         $this->eventDispatcher->dispatch($event, VaultEvents::ITEM_CREATE_CHECK);
 

@@ -8,6 +8,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultItemListQueryEvent;
 use Nowo\VaultBundle\Event\VaultItemListResultEvent;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultItemPaginatorInterface;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Support\VaultUserRefResolver;
@@ -32,6 +33,7 @@ final readonly class VaultItemLister
         private VaultSharedItemResolver $sharedItemResolver,
         private EventDispatcherInterface $eventDispatcher,
         private ?VaultUserRefResolver $refs = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -55,7 +57,7 @@ final readonly class VaultItemLister
         int $page = 1,
         ?int $perPage = null,
     ): array {
-        $queryEvent = new VaultItemListQueryEvent($viewer, $viewer, $folderId, $trashOnly, $sharedOnly, $this->refs instanceof VaultUserRefResolver ? $this->refs->resolve(...) : null);
+        $queryEvent = new VaultItemListQueryEvent($viewer, $viewer, $folderId, $trashOnly, $sharedOnly, $this->refs instanceof VaultUserRefResolver ? $this->refs->resolve(...) : null, $this->origins?->current());
         $this->eventDispatcher->dispatch($queryEvent, VaultEvents::ITEM_LIST_QUERY);
         // The listener's subject (setListSubjectRef() keeps a user object, or refuses the reference).
         $subject = VaultUserRefs::toUser($queryEvent->getListSubjectRef()) ?? $viewer;
@@ -104,7 +106,7 @@ final readonly class VaultItemLister
             }
         }
 
-        $resultEvent = new VaultItemListResultEvent($viewer, $items, $total);
+        $resultEvent = new VaultItemListResultEvent($viewer, $items, $total, $this->origins?->current());
         $this->eventDispatcher->dispatch($resultEvent, VaultEvents::ITEM_LIST_RESULT);
 
         return [

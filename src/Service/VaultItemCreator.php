@@ -13,6 +13,7 @@ use Nowo\VaultBundle\Event\VaultItemChangeEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultItemCreateDeniedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
 use Nowo\VaultBundle\Security\VaultScopeAccess;
@@ -39,6 +40,7 @@ final readonly class VaultItemCreator
         private ?ClockInterface $clock = null,
         /** 2.5.0: ITEM_CREATE_CHECK (plan item limits); null = no check. */
         private ?VaultItemCreateGate $createGate = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -115,6 +117,7 @@ final readonly class VaultItemCreator
             VaultItemChangeEvent::KIND_CREATED,
             true,
             $this->clock?->now() ?? new DateTimeImmutable(),
+            $this->origins?->current(),
         ), VaultEvents::ITEM_CHANGED);
     }
 }

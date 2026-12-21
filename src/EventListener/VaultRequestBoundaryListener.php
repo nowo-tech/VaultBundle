@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\EventListener;
 
 use Nowo\VaultBundle\DependencyInjection\VaultExtension;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Security\RequestScopedScopeAccessCache;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Clears the bundle's request-scoped memos at every request / message / command boundary (1.17.1, REQ-RUNTIME-002).
@@ -18,6 +20,9 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
  * `kernel.terminate`, on `console.terminate` and on Messenger's `WorkerMessageHandledEvent` /
  * `WorkerMessageFailedEvent`. Sub-requests keep the memo of their main request. The events are wired by name in
  * {@see VaultExtension}, so Console and Messenger stay optional.
+ *
+ * Since 2.9.0 it also empties the stack of client call origins ({@see VaultClientOriginStack}): a second line, since
+ * every call takes its own origin off again.
  */
 final readonly class VaultRequestBoundaryListener
 {
@@ -32,7 +37,7 @@ final readonly class VaultRequestBoundaryListener
      * (like Symfony's own services resetter): a memo nobody built in this process is skipped, so a boundary never
      * instantiates the memo or the host resolver behind it.
      *
-     * @param iterable<RequestScopedScopeAccessCache> $memos
+     * @param iterable<ResetInterface> $memos
      */
     public function __construct(
         private iterable $memos,

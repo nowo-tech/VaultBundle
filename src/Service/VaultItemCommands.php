@@ -234,9 +234,7 @@ final readonly class VaultItemCommands implements VaultItemCommandsInterface
      */
     private function denyUnlessOrganiser(UserInterface $user, VaultItem $item): void
     {
-        $owner = $item->getOwner();
-        $may   = $owner->isScope() ? $this->guard->canAccessItem($user, $item, VaultAccessAction::Share) : $owner->isUser($user) && $this->guard->canAccessItem($user, $item, VaultAccessAction::Edit);
-        if (!$may) {
+        if (!$this->guard->canOrganiseItem($user, $item)) {
             throw new VaultAccessDeniedException();
         }
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Event;
 
 use DateTimeImmutable;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Symfony\Contracts\EventDispatcher\Event;
 
 /**
@@ -20,8 +21,16 @@ final class VaultItemChangeEvent extends Event
     public const KIND_PURGED   = 'purged';
     public const KIND_MOVED    = 'moved';
 
+    /** Names in {@see getChangedFields()} besides the payload fields (2.9.0). */
+    public const FIELD_TITLE      = 'title';
+    public const FIELD_FOLDER     = 'folder';
+    public const FIELD_TAGS       = 'tags';
+    public const FIELD_ATTACHMENT = 'attachment';
+
     /**
      * Creates the event.
+     *
+     * @param list<string>|null $changedFields names only, never a value (see {@see getChangedFields()})
      */
     public function __construct(
         private readonly ?string $actorId,
@@ -30,7 +39,31 @@ final class VaultItemChangeEvent extends Event
         private readonly string $kind,
         private readonly bool $secretChanged,
         private readonly DateTimeImmutable $occurredAt,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
+        private readonly ?array $changedFields = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
+    }
+
+    /**
+     * Names of what changed (2.9.0): payload field names, `title`, `folder`, `tags` and `attachment`. Never a value.
+     *
+     * Null: not known (the stored payload could not be decrypted, or it holds a field the vault does not know), and
+     * for the kinds `created`, `trashed`, `restored` and `purged`. An empty list: saved without a change of these.
+     *
+     * @return list<string>|null
+     */
+    public function getChangedFields(): ?array
+    {
+        return $this->changedFields;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Nowo\VaultBundle\Tests\Unit\EventListener;
 use Nowo\VaultBundle\DependencyInjection\VaultExtension;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\EventListener\VaultRequestBoundaryListener;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultScopeAccessGate;
 use Nowo\VaultBundle\Security\RequestScopedScopeAccessCache;
 use Nowo\VaultBundle\Security\VaultScopeAccess;
@@ -106,10 +107,14 @@ final class VaultRequestBoundaryListenerTest extends TestCase
             $memos = $definition->getArgument('$memos');
             self::assertInstanceOf(IteratorArgument::class, $memos);
             $references = $memos->getValues();
-            self::assertCount(1, $references);
+            self::assertCount(2, $references, 'the membership memo and, since 2.9.0, the client origin stack');
             self::assertInstanceOf(Reference::class, $references[0]);
             self::assertSame(RequestScopedScopeAccessCache::class, (string) $references[0]);
             self::assertSame(ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE, $references[0]->getInvalidBehavior(), 'A boundary never builds the memo.');
+            self::assertInstanceOf(Reference::class, $references[1]);
+            self::assertSame(VaultClientOriginStack::class, (string) $references[1]);
+            self::assertSame(ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE, $references[1]->getInvalidBehavior(), 'A boundary never builds the stack.');
+            self::assertTrue($container->getDefinition(VaultClientOriginStack::class)->hasTag('kernel.reset'));
         }
     }
 

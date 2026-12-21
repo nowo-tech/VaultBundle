@@ -16,6 +16,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultFolderAccessCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemAccessCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemReadOnlyEvent;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultTeamMembershipGate;
 use Nowo\VaultBundle\Repository\VaultGrantExpiryRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultGrantRepositoryInterface;
@@ -51,6 +52,7 @@ final readonly class VaultAccessGuard
         private ?RequestScopedScopeAccessCache $scopeAccess = null,
         private ?ClockInterface $clock = null,
         private ?VaultUserReferenceResolverInterface $users = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -73,7 +75,7 @@ final readonly class VaultAccessGuard
         }
         $granted = $this->actionAllowed($permission, $action);
 
-        $event = new VaultItemAccessCheckEvent($user, $item, $action, $granted);
+        $event = new VaultItemAccessCheckEvent($user, $item, $action, $granted, $this->origins?->current());
         $this->eventDispatcher->dispatch($event, VaultEvents::ITEM_ACCESS_CHECK);
 
         if (!$event->isGranted()) {
@@ -103,10 +105,36 @@ final readonly class VaultAccessGuard
         }
         $granted = $this->actionAllowed($permission, $action);
 
-        $event = new VaultFolderAccessCheckEvent($user, $folder, $action, $granted);
+        $event = new VaultFolderAccessCheckEvent($user, $folder, $action, $granted, $this->origins?->current());
         $this->eventDispatcher->dispatch($event, VaultEvents::FOLDER_ACCESS_CHECK);
 
         return $event->isGranted();
+    }
+
+    /**
+     * Whether the user may organise the item (folder and tags, SEC-004 M1, L1, L2): the personal owner, or a scope member
+     * who may Share it. The one rule of the 2.1 commands and the 2.9 client calls.
+     *
+     * @internal
+     */
+    public function canOrganiseItem(UserInterface $user, VaultItem $item): bool
+    {
+        $owner = $item->getOwner();
+
+        return $owner->isScope() ? $this->canAccessItem($user, $item, VaultAccessAction::Share) : $owner->isUser($user) && $this->canAccessItem($user, $item, VaultAccessAction::Edit);
+    }
+
+    /**
+     * Whether the user may organise the folder (its name, audit YF-I6): the personal owner, or a scope member who may
+     * Share it; a Write grantee may not. The caller also checks Edit.
+     *
+     * @internal
+     */
+    public function canOrganiseFolder(UserInterface $user, VaultFolder $folder): bool
+    {
+        $owner = $folder->getOwner();
+
+        return $owner->isScope() ? $this->canAccessFolder($user, $folder, VaultAccessAction::Share) : $owner->isUser($user);
     }
 
     /**
@@ -121,7 +149,7 @@ final readonly class VaultAccessGuard
             return false;
         }
 
-        $event = new VaultItemReadOnlyEvent($user, $item);
+        $event = new VaultItemReadOnlyEvent($user, $item, $this->origins?->current());
         $this->eventDispatcher->dispatch($event, VaultEvents::ITEM_READ_ONLY_RESOLVE);
 
         return $event->isReadOnly();
@@ -172,7 +200,7 @@ final readonly class VaultAccessGuard
                 continue;
             }
 
-            $event = new VaultItemAccessCheckEvent($user, $item, VaultAccessAction::View, $permission instanceof VaultPermission);
+            $event = new VaultItemAccessCheckEvent($user, $item, VaultAccessAction::View, $permission instanceof VaultPermission, $this->origins?->current());
             $this->eventDispatcher->dispatch($event, VaultEvents::ITEM_ACCESS_CHECK);
             $map[$item->getId()] = $event->isGranted() ? ($permission ?? VaultPermission::Read) : null;
         }

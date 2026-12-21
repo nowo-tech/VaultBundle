@@ -72,6 +72,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `FOLDER_CHANGED` (`renamed`, `trashed`, `restored`, `purged`) and `TAG_CHANGED` (`created`, scope tags) carry the id of
+  the acting user; it was null before.
+
 ## [2.8.0] - 2026-12-16
 
 ### Changed

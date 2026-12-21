@@ -10,6 +10,7 @@ use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Service\VaultGrantService;
 use Nowo\VaultBundle\Support\VaultUserRefs;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\Event;
@@ -33,7 +34,17 @@ final class VaultGrantPolicyCheckEvent extends Event
         private readonly string $granteeId,
         private readonly VaultPermission $permission,
         private readonly ?DateTimeImmutable $expiresAt,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

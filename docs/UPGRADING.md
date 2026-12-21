@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.9.0](#to-290)
 - [To 2.8.0](#to-280)
 - [To 2.7.0](#to-270)
 - [To 2.6.0](#to-260)
@@ -106,6 +107,20 @@
 - [To 1.4.0](#to-140)
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
+
+## To 2.9.0
+
+From **2.8.x**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
+
+No configuration change and no migration.
+
+**Folder and tag events name the person.** `FOLDER_CHANGED` for `renamed`, `trashed`, `restored` and `purged`, and
+`TAG_CHANGED` for a new scope tag, had a null `getActorId()`. They now carry the id of the acting user. A listener that
+read null as "the system" must not do so for these kinds any more.
 
 ## To 2.8.0
 

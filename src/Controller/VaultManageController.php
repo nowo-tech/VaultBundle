@@ -847,7 +847,7 @@ final class VaultManageController extends AbstractController
         $folder = $this->findFolderOr404($id);
         $this->denyUnlessFolderAccess($folder, VaultAccessAction::Delete);
         // 1.20: the items leave the folder and the folder goes to the trash in one transaction.
-        $detached = $this->inWriteUnit(fn (): int => $this->trashService->moveFolderToTrash($folder));
+        $detached = $this->inWriteUnit(fn (): int => $this->trashService->moveFolderToTrash($folder, $this->getUser()));
         $flashKey = $detached > 0 ? 'vault.flash.folder_trashed_items_detached' : 'vault.flash.folder_trashed';
         $this->addFlash('success', $this->translator->trans($flashKey, ['%count%' => $detached], 'NowoVaultBundle'));
 

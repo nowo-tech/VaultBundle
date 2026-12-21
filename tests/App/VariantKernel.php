@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\UiKitBundle\NowoUiKitBundle;
 use Nowo\VaultBundle\DependencyInjection\Compiler\RemovedPortsPass;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultExtensionTokenRepositoryInterface;
 use Nowo\VaultBundle\Security\VaultAccessPolicyInterface;
 use Nowo\VaultBundle\Security\VaultReauthenticationProviderInterface;
@@ -263,6 +264,7 @@ final class VariantKernel extends BaseKernel
             }
 
             $container->register(VaultEventRecorderSubscriber::class, VaultEventRecorderSubscriber::class)->setAutoconfigured(true);
+            $container->setAlias('test.client_origins', VaultClientOriginStack::class)->setPublic(true);
             $container->setAlias('test.personal_data_exporter', VaultPersonalDataExporter::class)->setPublic(true);
             $container->setAlias('test.personal_data_eraser', VaultPersonalDataEraser::class)->setPublic(true);
             // The 1.19 ports a host calls, reachable by the tests.

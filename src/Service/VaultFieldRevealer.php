@@ -16,6 +16,7 @@ use Nowo\VaultBundle\Event\VaultRevealThrottledEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
 use Nowo\VaultBundle\Security\VaultRevealRateLimiter;
 use Nowo\VaultBundle\Security\VaultSecretAccessRateLimiter;
@@ -61,6 +62,7 @@ final readonly class VaultFieldRevealer
         private ?LoggerInterface $logger = null,
         private ?array $revealableFields = null,
         private ?VaultUserReferenceResolverInterface $users = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -137,7 +139,7 @@ final readonly class VaultFieldRevealer
             throw new VaultAccessDeniedException('Not a vault user.');
         }
 
-        $check = new VaultFieldRevealCheckEvent($user, $item, $field, $purpose, VaultItemRevealedEvent::CHANNEL_WEB);
+        $check = new VaultFieldRevealCheckEvent($user, $item, $field, $purpose, $this->channel(), $this->origins?->current());
         $this->eventDispatcher->dispatch($check, VaultEvents::ITEM_FIELD_REVEAL_CHECK);
         if (!$check->isGranted()) {
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
@@ -163,7 +165,7 @@ final readonly class VaultFieldRevealer
             'item_id' => $item->getId(),
             'window'  => $window,
         ]);
-        $this->eventDispatcher->dispatch(new VaultRevealThrottledEvent($userId, $item->getId(), $window), VaultEvents::REVEAL_THROTTLED);
+        $this->eventDispatcher->dispatch(new VaultRevealThrottledEvent($userId, $item->getId(), $window, $this->origins?->current()), VaultEvents::REVEAL_THROTTLED);
 
         throw new VaultRevealRefusedException(VaultRevealRefusedException::THROTTLED, $window, $retryAfter);
     }
@@ -195,10 +197,11 @@ final readonly class VaultFieldRevealer
                 $item->getId(),
                 $item->getItemType(),
                 [$field],
-                VaultItemRevealedEvent::CHANNEL_WEB,
+                $this->channel(),
                 $purpose,
                 $item->getOwner()->key(),
                 $this->clock?->now() ?? new DateTimeImmutable(),
+                $this->origins?->current(),
             ), $eventName);
         } catch (Throwable $exception) {
             $this->logger()->error('Vault reveal refused: audit listener failed.', [
@@ -219,8 +222,16 @@ final readonly class VaultFieldRevealer
             'item_id' => $item->getId(),
             'field'   => $field,
             'purpose' => $purpose,
-            'channel' => VaultItemRevealedEvent::CHANNEL_WEB,
+            'channel' => $this->channel(),
         ]);
+    }
+
+    /**
+     * The channel of the running API client call (2.9.0), else `web`.
+     */
+    private function channel(): string
+    {
+        return $this->origins?->current()->channel ?? VaultItemRevealedEvent::CHANNEL_WEB;
     }
 
     private function logger(): LoggerInterface

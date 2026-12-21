@@ -43,6 +43,7 @@ use Nowo\VaultBundle\Integration\PasswordStrengthIntegration;
 use Nowo\VaultBundle\Integration\TagInputIntegration;
 use Nowo\VaultBundle\Internal\DeferredVaultEventBoundaryListener;
 use Nowo\VaultBundle\Internal\DeferredVaultEventDispatcher;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\DoctrineOrmVaultExtensionTokenRepository;
 use Nowo\VaultBundle\Repository\DoctrineOrmVaultFolderRepository;
 use Nowo\VaultBundle\Repository\DoctrineOrmVaultGrantRepository;
@@ -475,6 +476,7 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             ->setArgument('$clock', new Reference(ClockInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$scopesEnabled', $scopesEnabled)
             ->setArgument('$maxCandidates', $searchKit['max_candidates'])
+            ->setArgument('$origins', new Reference(VaultClientOriginStack::class))
             ->addTag(self::SEARCH_KIT_DEFINITION_TAG, ['priority' => $searchKit['priority']]));
     }
 
@@ -538,10 +540,16 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $container->setDefinition(RequestScopedScopeAccessCache::class, (new Definition(RequestScopedScopeAccessCache::class))
             ->setArgument('$resolver', new Reference(VaultPortsPass::GATE_PREFIX . 'scope_access'))
             ->addTag('kernel.reset', ['method' => 'reset']));
+        // 2.9.0: the origin of the running client call, read by the services that build events.
+        $container->setDefinition(VaultClientOriginStack::class, (new Definition(VaultClientOriginStack::class))
+            ->addTag('kernel.reset', ['method' => 'reset']));
         // 1.17.1 (REQ-RUNTIME-002): kernel.reset alone is not enough with FRANKENPHP_RESET_KERNEL=false; the bundle
         // clears the memo itself at the main request, terminate, console and Messenger worker boundaries.
         $container->setDefinition(VaultRequestBoundaryListener::class, (new Definition(VaultRequestBoundaryListener::class))
-            ->setArgument('$memos', new IteratorArgument([new Reference(RequestScopedScopeAccessCache::class, ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE)]))
+            ->setArgument('$memos', new IteratorArgument([
+                new Reference(RequestScopedScopeAccessCache::class, ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE),
+                new Reference(VaultClientOriginStack::class, ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE),
+            ]))
             ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'onKernelRequest', 'priority' => 2048])
             ->addTag('kernel.event_listener', ['event' => 'kernel.terminate', 'method' => 'onBoundary', 'priority' => -2048])
             ->addTag('kernel.event_listener', ['event' => 'console.terminate', 'method' => 'onBoundary', 'priority' => -2048])

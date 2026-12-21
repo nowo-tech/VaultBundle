@@ -19,6 +19,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultGrantChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
 use Nowo\VaultBundle\Exception\VaultGrantRefusedException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Port\VaultUserLocatorGate;
 use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultGrantExpiryRepositoryInterface;
@@ -61,6 +62,7 @@ final readonly class VaultGrantService
         private ?VaultGrantListResolver $grantListResolver = null,
         private ?VaultUserLocatorGate $userLocator = null,
         private array $temporary = [],
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -121,7 +123,7 @@ final readonly class VaultGrantService
             }
         }
 
-        $policy = new VaultGrantPolicyCheckEvent($actor, $resourceType, $resourceId, $granteeType, $granteeId, $permission, $expiresAt);
+        $policy = new VaultGrantPolicyCheckEvent($actor, $resourceType, $resourceId, $granteeType, $granteeId, $permission, $expiresAt, $this->origins?->current());
         $this->eventDispatcher?->dispatch($policy, VaultEvents::GRANT_POLICY_CHECK);
         if ($policy->isDenied()) {
             $this->refuse((string) $policy->getDeniedCode(), $actorId, $resourceType, $resourceId);
@@ -204,6 +206,7 @@ final readonly class VaultGrantService
             $previousPermission,
             $previousExpiresAt,
             $reason,
+            $this->origins?->current(),
         ), $eventName);
     }
 

@@ -91,12 +91,11 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
             $folder = $this->allowed($user, $folderId, VaultAccessAction::Edit, false);
             // A folder's name is its owner's organisation (audit YF-I6, as the pages): the personal owner, or a scope
             // member who may Share the folder; a Write grantee may not rename it.
-            $owner = $folder->getOwner();
-            if ($owner->isScope() ? !$this->guard->canAccessFolder($user, $folder, VaultAccessAction::Share) : !$owner->isUser($user)) {
+            if (!$this->guard->canOrganiseFolder($user, $folder)) {
                 throw new VaultAccessDeniedException();
             }
 
-            return VaultViews::folder($this->folders->rename($folder, $name));
+            return VaultViews::folder($this->folders->rename($folder, $name, $user));
         });
     }
 
@@ -104,7 +103,7 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
     {
         $user = $this->actor($actor);
 
-        return $this->inUnit(fn (): int => $this->trash->moveFolderToTrash($this->allowed($user, $folderId, VaultAccessAction::Delete, false)));
+        return $this->inUnit(fn (): int => $this->trash->moveFolderToTrash($this->allowed($user, $folderId, VaultAccessAction::Delete, false), $user));
     }
 
     public function restore(VaultUserRef $actor, string $folderId): VaultFolderView
@@ -113,7 +112,7 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
 
         return $this->inUnit(function () use ($user, $folderId): VaultFolderView {
             $folder = $this->allowed($user, $folderId, VaultAccessAction::Restore, true);
-            $this->trash->restoreFolder($folder);
+            $this->trash->restoreFolder($folder, $user);
 
             return VaultViews::folder($folder);
         });
@@ -124,7 +123,7 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
         $user = $this->actor($actor);
 
         $this->inUnit(function () use ($user, $folderId): void {
-            $this->trash->purgeFolder($this->allowed($user, $folderId, VaultAccessAction::Purge, true));
+            $this->trash->purgeFolder($this->allowed($user, $folderId, VaultAccessAction::Purge, true), $user);
         });
     }
 

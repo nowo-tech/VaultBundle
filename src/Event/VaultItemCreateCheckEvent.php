@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Service\VaultItemCommandsInterface;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Symfony\Contracts\EventDispatcher\Event;
 
 use function preg_match;
@@ -44,7 +45,17 @@ final class VaultItemCreateCheckEvent extends Event
         private readonly ?string $actorId,
         private readonly VaultItemType $type,
         private readonly Closure $counter,
+        private readonly ?VaultClientOrigin $clientOrigin = null,
     ) {
+    }
+
+    /**
+     * Where the API client call that caused this event comes from (2.9.0). Null: the web, the browser extension, a
+     * command or host code.
+     */
+    public function getClientOrigin(): ?VaultClientOrigin
+    {
+        return $this->clientOrigin;
     }
 
     /**

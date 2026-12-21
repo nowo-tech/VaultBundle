@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Validator;
 
+use Nowo\VaultBundle\Support\VaultPasswordRules;
 use SensitiveParameter;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintValidator;
@@ -11,11 +12,9 @@ use Symfony\Component\Validator\Exception\UnexpectedTypeException;
 
 use function implode;
 use function is_string;
-use function mb_strlen;
-use function preg_match;
 
 /**
- * Validates {@see VaultPasswordPolicyConstraint}: length and character classes (lowercase, uppercase, digit, symbol).
+ * Validates {@see VaultPasswordPolicyConstraint} with the rules of {@see VaultPasswordRules}.
  */
 final class VaultPasswordPolicyConstraintValidator extends ConstraintValidator
 {
@@ -32,18 +31,7 @@ final class VaultPasswordPolicyConstraintValidator extends ConstraintValidator
             return;
         }
 
-        $missing = [];
-        if (mb_strlen($value) < $constraint->policy->minLength) {
-            $missing[] = 'min_length';
-        }
-        $classes = 0;
-        foreach (['/\p{Ll}/u', '/\p{Lu}/u', '/\d/', '/[^\p{L}\d]/u'] as $pattern) {
-            $classes += preg_match($pattern, $value) === 1 ? 1 : 0;
-        }
-        if ($classes < $constraint->policy->minClasses) {
-            $missing[] = 'min_classes';
-        }
-
+        $missing = VaultPasswordRules::missing($value, $constraint->policy);
         if ($missing !== []) {
             $this->context->buildViolation($constraint->message)
                 ->setTranslationDomain('NowoVaultBundle')

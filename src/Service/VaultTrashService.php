@@ -12,6 +12,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultFolderChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantChangeEvent;
 use Nowo\VaultBundle\Event\VaultItemChangeEvent;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Repository\VaultFolderRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultGrantExpiryRepositoryInterface;
 use Nowo\VaultBundle\Repository\VaultItemRepositoryInterface;
@@ -40,6 +41,7 @@ final readonly class VaultTrashService
         private ?VaultGrantService $grantService = null,
         private ?EventDispatcherInterface $eventDispatcher = null,
         private ?ClockInterface $clock = null,
+        private ?VaultClientOriginStack $origins = null,
     ) {
     }
 
@@ -83,7 +85,7 @@ final readonly class VaultTrashService
         $this->logger()->info('Vault item purged.', ['bundle' => 'nowo_vault', 'action' => 'item_purge', 'item_id' => $id]);
         $this->grantsPurged($grants, $ownerKey);
         $this->eventDispatcher?->dispatch(
-            new VaultItemChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $id, $ownerKey, VaultItemChangeEvent::KIND_PURGED, false, $this->now()),
+            new VaultItemChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $id, $ownerKey, VaultItemChangeEvent::KIND_PURGED, false, $this->now(), $this->origins?->current()),
             VaultEvents::ITEM_CHANGED,
         );
     }
@@ -91,15 +93,17 @@ final readonly class VaultTrashService
     /**
      * Soft-deletes a folder after detaching its active items; returns how many were detached.
      *
+     * @param object|null $actor the user making the change (FOLDER_CHANGED actor id, 2.9.0)
+     *
      * @deprecated since 2.1.0: host code calls {@see VaultFolderCommandsInterface::moveToTrash()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function moveFolderToTrash(VaultFolder $folder): int
+    public function moveFolderToTrash(VaultFolder $folder, ?object $actor = null): int
     {
         $detached = $this->itemRepository->detachItemsFromFolder($folder);
         $folder->markDeleted();
         $this->folderRepository->save($folder);
-        $this->folderChanged($folder->getId(), $folder->getOwner()->key(), VaultFolderChangeEvent::KIND_TRASHED);
+        $this->folderChanged($folder->getId(), $folder->getOwner()->key(), VaultFolderChangeEvent::KIND_TRASHED, $actor);
 
         return $detached;
     }
@@ -107,39 +111,43 @@ final readonly class VaultTrashService
     /**
      * Restores a soft-deleted folder.
      *
+     * @param object|null $actor the user making the change (FOLDER_CHANGED actor id, 2.9.0)
+     *
      * @deprecated since 2.1.0: host code calls {@see VaultFolderCommandsInterface::restore()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function restoreFolder(VaultFolder $folder): void
+    public function restoreFolder(VaultFolder $folder, ?object $actor = null): void
     {
         $folder->restore();
         $this->folderRepository->save($folder);
-        $this->folderChanged($folder->getId(), $folder->getOwner()->key(), VaultFolderChangeEvent::KIND_RESTORED);
+        $this->folderChanged($folder->getId(), $folder->getOwner()->key(), VaultFolderChangeEvent::KIND_RESTORED, $actor);
     }
 
     /**
      * Permanently deletes a folder (and, since 1.16.0, its grants in the same transaction).
      *
+     * @param object|null $actor the user making the change (FOLDER_CHANGED actor id, 2.9.0)
+     *
      * @deprecated since 2.1.0: host code calls {@see VaultFolderCommandsInterface::purge()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function purgeFolder(VaultFolder $folder): void
+    public function purgeFolder(VaultFolder $folder, ?object $actor = null): void
     {
         $id       = $folder->getId();
         $ownerKey = $folder->getOwner()->key();
         $grants   = $this->purge($folder);
         $this->logger()->info('Vault folder purged.', ['bundle' => 'nowo_vault', 'action' => 'folder_purge', 'folder_id' => $id]);
         $this->grantsPurged($grants, $ownerKey);
-        $this->folderChanged($id, $ownerKey, VaultFolderChangeEvent::KIND_PURGED);
+        $this->folderChanged($id, $ownerKey, VaultFolderChangeEvent::KIND_PURGED, $actor);
     }
 
     /**
-     * FOLDER_CHANGED after the vault's flush (1.19.0): ids only (no actor is known here).
+     * FOLDER_CHANGED after the vault's flush (1.19.0): ids only.
      */
-    private function folderChanged(string $folderId, string $ownerKey, string $kind): void
+    private function folderChanged(string $folderId, string $ownerKey, string $kind, ?object $actor): void
     {
         $this->eventDispatcher?->dispatch(
-            new VaultFolderChangeEvent(null, $folderId, $ownerKey, $kind, $this->now()),
+            new VaultFolderChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $folderId, $ownerKey, $kind, $this->now(), $this->origins?->current()),
             VaultEvents::FOLDER_CHANGED,
         );
     }
@@ -174,7 +182,7 @@ final readonly class VaultTrashService
     private function itemChanged(VaultItem $item, string $kind, ?object $actor): void
     {
         $this->eventDispatcher?->dispatch(
-            new VaultItemChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $item->getId(), $item->getOwner()->key(), $kind, false, $this->now()),
+            new VaultItemChangeEvent($actor !== null ? UserIdResolver::getId($actor) : null, $item->getId(), $item->getOwner()->key(), $kind, false, $this->now(), $this->origins?->current()),
             VaultEvents::ITEM_CHANGED,
         );
     }
