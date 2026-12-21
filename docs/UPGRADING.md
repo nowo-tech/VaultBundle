@@ -129,6 +129,22 @@ constraint error, and PostgreSQL and SQLite sent the event and answered `Updated
 **`VaultRevealedValue` cannot be cloned.** `clone` on it is now an error. Pass the object itself, or read its value with
 `get()`.
 
+**`DoctrineOrmVaultGrantRepository::findOne()` locks.** Inside a transaction it now locks the grant's row (for a folder
+grant, the folder's row first) until the transaction ends, and always reads the row again from the database. The bundle
+calls it only when it grants. If your code calls it: in a `READ ONLY` transaction it fails, other writers of that grant
+wait until you commit, and a change to that grant you had not flushed is replaced by the stored row. Call it outside
+your transaction, or use `findById()` / your own query when you only read.
+
+**Grantee ids are checked first.** `grantAs()` and the share page refuse a grantee id that is empty, longer than 128
+characters, not valid UTF-8 or holds a control character with `grantee_not_allowed`, before your `GRANT_LIST_QUERY` and
+`GRANT_POLICY_CHECK` listeners. An empty id was accepted before.
+
+**Lock order of moves.** `VaultItemCommandsInterface::move()` and the item edit page lock the target folder before the
+item. If your own code locks vault rows in one transaction, lock folders before items too.
+
+**An own payload cryptographer** should repeat `#[\SensitiveParameter]` on `encrypt(array $payload)`: PHP does not
+inherit the attribute from the interface.
+
 ## To 2.8.0
 
 From **2.7.x**:
