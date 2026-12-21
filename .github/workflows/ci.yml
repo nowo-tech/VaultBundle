@@ -185,6 +185,11 @@ jobs:
         if: env.HEAVY == 'true'
         run: .github/ci/search-kit.sh
 
+      # 2.10: TimeTrackBundle (optional, never in composer.json / composer.lock) runs the client API example of docs/USAGE.md.
+      - name: TimeTrackBundle (documented source of tokens)
+        if: env.HEAVY == 'true'
+        run: .github/ci/time-track.sh
+
       - name: Composer audit (Critical/High)
         if: env.HEAVY == 'true'
         run: composer audit --locked

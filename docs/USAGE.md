@@ -423,7 +423,7 @@ Listen to `VaultEvents::ITEM_READ_ONLY_RESOLVE` and call `$event->markReadOnly()
 | `TAG_CHANGED` | Tag activity (`VaultTagChangeEvent`: created, deleted; ids only, 1.19.0) |
 | `CLIENT_DENIED` | The [client API](#client-api-2100) refused a known person (2.10.0; error, exact reason, route, ids; never a value) |
 | `CLIENT_LIMIT_REACHED` | A person asked for one item too many through clients (2.10.0; sent for every refused request) |
-| `CLIENT_LOGGED_OUT` | A client signed out (2.10.0) |
+| `CLIENT_LOGGED_OUT` | A client signed out (2.10.0); not sent when the application does not say who it was |
 
 Since 1.19.0 every hook event that carries the user also gives it as a framework-free `VaultUserRef`
 (`getUserRef()` / `getUserId()`; `getViewerRef()`, `getActorRef()`, `getGrantedByRef()`, `getListSubjectRef()` on the
@@ -905,7 +905,8 @@ items; it changes nothing. The full description is the [OpenAPI file](openapi/va
 | `POST /items/{id}/reveal` | `vault:read` and `vault:reveal`, and a check secret | One value, or `details`: every field that is not secret |
 | `POST /logout` | any | Ends the session |
 
-Every request but `/logout` names a **context** (an organization, for example) in a header; for `/me` it is optional. The
+Every request but `/logout` names a **context** (an organization, for example) in a header (`X-Vault-Context`, see
+`context_header`); for `/me` it is optional. The
 client only reaches the vaults of that context, by list and by id. `shared` lists the items that colleagues shared one by
 one from their own vaults. Items that are only shared through a folder are not in it; they open by id and on the web.
 
@@ -937,15 +938,15 @@ final readonly class ClientPrincipals implements VaultClientPrincipalResolverInt
 
     public function resolve(#[SensitiveParameter] string $bearerToken, VaultClientRequest $request): ?VaultClientPrincipal
     {
-        // No context header here: the vault asks your context policy for it, after the scope.
-        $answer  = $this->tokens->authenticate('vault', 'Bearer ' . $bearerToken, clientIp: $request->clientIp);
+        // With the context of this request: without it TimeTrack checks the vault module for the first context of the person.
+        $answer  = $this->tokens->authenticate('vault', 'Bearer ' . $bearerToken, clientIp: $request->clientIp, contextHeader: $request->contextHeader);
         $session = $answer->principal;
         if ($session === null) {
             return match ($answer->error) {
-                'invalid_token'    => null, // 401: the client signs out
-                'module_forbidden' => throw new VaultModuleForbiddenException(),
-                'rate_limited'     => throw new TooManyRequestsHttpException($answer->retryAfter),
-                default            => throw new RuntimeException('Token check refused: ' . $answer->error), // 500
+                'invalid_token', 'insufficient_scope'   => null, // 401: the client signs out
+                'module_forbidden', 'context_forbidden' => throw new VaultModuleForbiddenException(),
+                'rate_limited'                          => throw new TooManyRequestsHttpException($answer->retryAfter),
+                default                                 => throw new RuntimeException('Token check refused: ' . $answer->error), // 500
             };
         }
 
@@ -968,14 +969,34 @@ nowo_time_track:
 ```
 
 `exchange: denied` matters: otherwise a token for time tracking could be turned into one for the vault. The scope
-names are fixed: `vault:read`, `vault:reveal` and, for a later version, `vault:write`. Two more things about TimeTrack:
+names are fixed: `vault:read`, `vault:reveal` and, for a later version, `vault:write`. The TimeTrackBundle 2.13.0
+documentation says `vault:list`: that name is wrong, the scope for reading is `vault:read`. More about TimeTrack:
 
-- With its `client_api.context.required: true` it refuses a request without a context, `/me` too. Leave it off: the vault
-  asks for the context itself.
+- **Pass the context on**, as above. TimeTrack answers whether the vault module is open **in a context**; without the
+  header it takes the person's first one, and a person could work in an organization where the module is closed to them.
+  Whatever the source of your tokens is, let `vaultsIn()` return null where the vault is closed for the person: that is
+  the answer the vault relies on.
+- A context TimeTrack does not know, or whose module is closed, is therefore `403 module_forbidden`, also on `/me`. The
+  client can still sign out.
+- With its `client_api.context.required: true` it refuses a request without a context, `/me` and `/logout` too. Leave it
+  off: the vault asks for the context itself.
 - Its limit per address counts every request, not only refused tokens. Set it far above the traffic of an office.
 
 Return null only for a token that is not valid: the client then forgets it. An exception answers 500 `server_error`
 without a detail (an HTTP exception keeps its status), and the client keeps its token.
+
+**Signing out** always works with a valid token, also where the vault is closed for the person.
+`VaultClientTokenRevokerInterface::revoke()` gets the token and the principal; the principal is null when your resolver
+threw `VaultModuleForbiddenException` without one. So end the session by the token:
+
+```php
+public function revoke(?VaultClientPrincipal $principal, #[SensitiveParameter] string $bearerToken, VaultClientRequest $request): void
+{
+    $this->tokens->revoke('vault', 'Bearer ' . $bearerToken, $request->clientIp);
+}
+```
+
+Such a sign-out spends the budget of the address, and `CLIENT_LOGGED_OUT` is not sent: there is nobody to name.
 
 ### The check secret
 
@@ -1025,9 +1046,15 @@ twice. The count is saved before the item is decrypted and is never given back. 
 - Errors are `{"ok": false, "error": "not_found", "requestId": "…"}`. With 422, `fields` has names and never a value.
 - An unknown id, an id of another context, of somebody else or in the trash: the same 404.
 - Every bad check secret: the same `403 recent_check_required`. `CLIENT_DENIED` tells you the reason.
-- A list leaves out what your application refuses, so a page can be shorter than `pageSize`; use `hasMore`. No total.
-- `ITEM_LIST_QUERY` and `ITEM_LIST_RESULT` are asked for `personal` and `shared`. Rows you add that the person cannot
-  open in this context are dropped, and a list made for another person is empty.
+- A list has only what the person may see now. Pages and `hasMore` are counted over those rows, so neither tells about a
+  row your application refuses. No total.
+- One request looks at the newest 10,000 rows of a vault at most and the list ends there; a page beyond it (`page` ×
+  `pageSize`) is 422. Search and filters reach older items. Pages far back cost more: `ITEM_ACCESS_CHECK` is asked for
+  every row before them too.
+- `ITEM_LIST_QUERY` (once) and `ITEM_LIST_RESULT` (for each block of about a hundred rows) are asked for `personal` and
+  `shared`. Rows you add that the person cannot open in this context are dropped, and a list made for another person is
+  empty.
+- `can.reveal` of an item is false where values cannot be opened at all (the switch, or the features of the context).
 
 ## Item limits (2.5.0)
 

@@ -1,0 +1,3 @@
+nowo_vault_client_api:
+    resource: .
+    type: nowo_vault_client_api
