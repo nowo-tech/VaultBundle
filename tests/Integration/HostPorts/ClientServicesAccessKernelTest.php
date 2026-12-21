@@ -294,7 +294,7 @@ final class ClientServicesAccessKernelTest extends KernelTestCase
                 fn (): mixed => $this->clientGrants()->listForItem($call, $own, $item->id),
                 fn (): mixed => $this->clientGrants()->grantItem($call, $own, $item->id, GranteeType::Team, 'team-of-' . $name, VaultPermission::Read),
                 fn (): mixed => $this->clientItems()->moveToTrash($call, $own, $item->id),
-                fn (): mixed => $this->clientItems()->restore($call, $own, $item->id),
+                fn (): mixed => $this->clientItems()->restore($call, $own, $item->id, true),
                 fn (): mixed => $this->clientFolders()->rename($call, $own, $folder->id, 'F ' . $name),
                 fn (): mixed => $this->clientFolders()->moveToTrash($call, $own, $folder->id),
             ];
@@ -372,7 +372,7 @@ final class ClientServicesAccessKernelTest extends KernelTestCase
         $this->assertUnknown(fn (): mixed => $this->clientItems()->moveToTrash($this->call('bob'), $own, $item->id), 'bob, trash');
         $this->assertUnknown(fn (): mixed => $this->clientItems()->restore($this->call('bob'), $own, $item->id), 'bob, restore');
         $this->events = [];
-        self::assertFalse($this->clientItems()->restore($call, $own, $item->id)->isTrashed());
+        self::assertFalse($this->clientItems()->restore($call, $own, $item->id, true)->isTrashed());
         self::assertFalse($this->clientItems()->restore($call, $own, $item->id)->isTrashed());
         self::assertCount(1, $this->eventsNamed(VaultEvents::ITEM_CHANGED));
 
