@@ -43,6 +43,9 @@ trait ClientApiSupport
 
     private ClientApiHost $host;
 
+    /** Where the application imported the routes. */
+    private string $base = '/api/vault/v1';
+
     protected static function getKernelClass(): string
     {
         return VariantKernel::class;
@@ -90,7 +93,7 @@ trait ClientApiSupport
                 $server[($header === 'Content-Type' ? '' : 'HTTP_') . strtoupper(str_replace('-', '_', $header))] = $value;
             }
         }
-        $request = Request::create('/api/vault/v1' . $path, $method, [], [], [], $server, is_array($body) ? json_encode($body === [] ? (object) [] : $body, JSON_THROW_ON_ERROR) : $body);
+        $request = Request::create($this->base . $path, $method, [], [], [], $server, is_array($body) ? json_encode($body === [] ? (object) [] : $body, JSON_THROW_ON_ERROR) : $body);
         assert(self::$kernel !== null);
         $response = self::$kernel->handle($request);
         if (self::$kernel instanceof TerminableInterface) {

@@ -96,9 +96,10 @@ final class ClientApiHost implements VaultClientContextPolicyInterface, VaultCli
         return $this->proofs[VaultClientCheckSecret::hashOf($checkSecret)] ?? null;
     }
 
-    public function revoke(VaultClientPrincipal $principal, #[SensitiveParameter] string $bearerToken, VaultClientRequest $request): void
+    public function revoke(?VaultClientPrincipal $principal, #[SensitiveParameter] string $bearerToken, VaultClientRequest $request): void
     {
-        $this->revoked[] = $principal->tokenId;
+        // The session is found by the token, as a real application does.
+        $this->revoked[] = $principal instanceof VaultClientPrincipal ? $principal->tokenId : 'nobody known: ' . ($this->sessions[$bearerToken]->tokenId ?? 'no session');
         unset($this->sessions[$bearerToken]);
     }
 

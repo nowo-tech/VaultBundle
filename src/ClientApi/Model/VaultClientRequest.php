@@ -10,6 +10,9 @@ namespace Nowo\VaultBundle\ClientApi\Model;
  */
 final readonly class VaultClientRequest
 {
+    /**
+     * @param string $path the path as the router reads it: percent-decoded once
+     */
     public function __construct(
         public string $method,
         public string $path,

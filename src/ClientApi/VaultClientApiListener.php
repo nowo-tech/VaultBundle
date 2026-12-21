@@ -15,12 +15,16 @@ use Symfony\Component\HttpKernel\Profiler\Profiler;
 
 use function array_change_key_case;
 use function array_intersect_key;
+use function is_string;
+use function rawurldecode;
+use function str_contains;
 use function str_starts_with;
 
 use const JSON_UNESCAPED_SLASHES;
 
 /**
- * What surrounds the client API's answers (2.10.0), for every path under `/api/vault/v1`, also one that is no route:
+ * What surrounds the client API's answers (2.10.0), for its routes and for every path under `/api/vault/v1`, also one that
+ * is no route (see {@see isApi()}):
  *
  * - the profiler is off: it would store the token, the check secret and a value;
  * - errors are `{"ok": false, "error": <code>, "requestId": <id>}`, never a page, and never the message of an exception;
@@ -109,7 +113,15 @@ final readonly class VaultClientApiListener
 
     public static function isApi(Request $request): bool
     {
-        return str_starts_with($request->getPathInfo() . '/', VaultClientApiRouteLoader::PATH_PREFIX . '/');
+        $controller = $request->attributes->get('_controller');
+        if (is_string($controller) && str_starts_with($controller, VaultClientApiController::class . '::')) {
+            return true;
+        }
+
+        $path = rawurldecode($request->getPathInfo()) . '/';
+
+        return str_starts_with($path, VaultClientApiRouteLoader::PATH_PREFIX . '/')
+            || ($controller === null && str_contains($path, VaultClientApiRouteLoader::PATH_PREFIX . '/'));
     }
 
     private static function answer(Request $request, VaultClientApiException $refusal): JsonResponse

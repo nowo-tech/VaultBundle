@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Integration\ClientApi;
 
+use Doctrine\DBAL\Schema\Table;
+use Doctrine\ORM\Tools\SchemaTool;
 use Nowo\VaultBundle\ClientApi\Model\VaultClientPrincipal;
 use Nowo\VaultBundle\ClientApi\Model\VaultClientVaults;
 use Nowo\VaultBundle\Event\VaultClientDeniedEvent;
@@ -19,10 +21,11 @@ use Symfony\Component\HttpFoundation\Response;
 use function array_filter;
 use function array_map;
 use function array_unique;
+use function array_values;
 use function assert;
-use function count;
 use function json_encode;
 use function str_contains;
+use function str_ends_with;
 use function str_repeat;
 
 use const JSON_THROW_ON_ERROR;
@@ -117,6 +120,10 @@ final class ClientApiGuardKernelTest extends KernelTestCase
     public function onlyInvalidTokensSpendTheBudgetOfAnAddress(): void
     {
         $this->bootApi();
+        // More than the address may refuse, and first: valid requests leave its budget alone.
+        for ($i = 0; $i < 6; ++$i) {
+            self::json($this->api('alice', 'GET', '/me'));
+        }
         for ($i = 0; $i < 5; ++$i) {
             self::assertError(401, 'invalid_token', $this->api('nobody', 'GET', '/me'));
         }
@@ -160,8 +167,80 @@ final class ClientApiGuardKernelTest extends KernelTestCase
         $this->host->closedWithPrincipal = false;
         $this->host->closed              = ['token-bob'];
         self::assertError(403, 'module_forbidden', $this->api('bob', 'GET', '/vaults'));
-        self::assertError(403, 'module_forbidden', $this->api('bob', 'POST', '/logout'));
         self::assertCount(1, $this->eventsNamed(VaultEvents::CLIENT_DENIED));
+    }
+
+    /**
+     * Audit ZOK-L3: the client believes that the session ended, so it must end.
+     */
+    #[Test]
+    public function aSessionEndsWhenTheVaultIsClosedAndTheApplicationDoesNotSayForWhom(): void
+    {
+        $this->bootApi();
+        $this->host->closedWithPrincipal = false;
+        $this->host->closed              = ['token-bob'];
+        $answer                          = $this->api('bob', 'POST', '/logout');
+        self::assertSame([204, ''], [$answer->getStatusCode(), $answer->getContent()]);
+        self::assertSame(['nobody known: session-bob'], $this->host->revoked);
+        self::assertSame([], $this->eventsNamed(VaultEvents::CLIENT_LOGGED_OUT), 'there is nobody to name');
+
+        $this->host->closed = [];
+        self::assertError(401, 'invalid_token', $this->api('bob', 'GET', '/me'));
+
+        // It is not free: five of them an address (the first one included).
+        $this->host->closed = ['token-bob'];
+        for ($i = 0; $i < 3; ++$i) {
+            self::assertSame(204, $this->api('bob', 'POST', '/logout')->getStatusCode());
+        }
+        self::assertError(429, 'rate_limited', $this->api('bob', 'POST', '/logout'));
+        self::assertCount(4, $this->host->revoked);
+        self::assertSame(204, $this->api('bob', 'POST', '/logout', null, [], '192.0.2.2')->getStatusCode());
+    }
+
+    #[Test]
+    public function withoutARevokerSuchASignOutAnswersToo(): void
+    {
+        $this->bootApi('private_id_new_worker_apiread');
+        $this->host->closedWithPrincipal = false;
+        $this->host->closed              = ['token-bob'];
+        self::assertSame(204, $this->api('bob', 'POST', '/logout')->getStatusCode());
+        self::assertSame([], $this->host->revoked);
+    }
+
+    /**
+     * Audit ZOK-L1: the router decodes the path once, so these are routes of the API. An import can add a prefix.
+     *
+     * @return iterable<string, array{0: string, 1: string}>
+     */
+    public static function otherSpellings(): iterable
+    {
+        yield 'a letter of the version' => ['/api/vault/%761', ''];
+        yield 'a letter of the first part' => ['/%61pi/vault/v1', ''];
+        yield 'every letter' => ['/%61%70%69/%76%61%75%6C%74/%76%31', ''];
+        yield 'an import with a prefix' => ['/clients/api/vault/v1', '_prefixed'];
+        yield 'both' => ['/clients/api/%76ault/v1', '_prefixed'];
+    }
+
+    #[Test]
+    #[DataProvider('otherSpellings')]
+    public function thePathIsReadAsTheRouterReadsIt(string $base, string $variant): void
+    {
+        $this->bootApi('private_id_new_worker_api' . $variant);
+        $this->base = $base;
+        $id         = $this->login('alice', 'T');
+        foreach ([
+            [200, null, $this->api('alice', 'GET', '/me')],
+            [200, null, $this->reveal('alice', $id)],
+            [401, 'invalid_token', $this->api('nobody', 'GET', '/me')],
+            [404, 'not_found', $this->api('alice', 'GET', '/items/' . self::UNKNOWN)],
+            [404, 'not_found', $this->api('alice', 'GET', '/nothing')],
+            [405, 'method_not_allowed', $this->api('alice', 'DELETE', '/me')],
+        ] as [$status, $error, $response]) {
+            $error === null ? self::json($response, $status) : self::assertError($status, $error, $response);
+            self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+            self::assertSame(['nosniff', 'request-1'], [$response->headers->get('X-Content-Type-Options'), $response->headers->get('X-Request-Id')]);
+        }
+        self::assertStringStartsWith($variant === '' ? '/api/vault/v1/' : '/clients/api/vault/v1/', $this->host->asked[0]->path);
     }
 
     #[Test]
@@ -375,7 +454,10 @@ final class ClientApiGuardKernelTest extends KernelTestCase
         $response = $this->api('alice', 'GET', '/me');
         self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
         self::assertFalse($response->headers->has('X-Request-Id'));
-        $tables = self::hostManager($this->container)->getConnection()->createSchemaManager()->listTableNames();
-        self::assertSame(0, count(array_filter($tables, static fn (string $table): bool => str_contains($table, 'client'))), 'no table');
+        // What the schema tool and the migrations would create; the database may still have tables of other tests.
+        $manager = self::hostManager($this->container);
+        $tables  = array_map(static fn (Table $table): string => $table->getName(), (new SchemaTool($manager))->getSchemaFromMetadata($manager->getMetadataFactory()->getAllMetadata())->getTables());
+        self::assertNotEmpty(array_filter($tables, static fn (string $table): bool => str_ends_with($table, 'vault_items')));
+        self::assertSame([], array_values(array_filter($tables, static fn (string $table): bool => str_contains($table, 'client'))), 'no table');
     }
 }

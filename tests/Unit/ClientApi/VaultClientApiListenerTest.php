@@ -6,6 +6,7 @@ namespace Nowo\VaultBundle\Tests\Unit\ClientApi;
 
 use Doctrine\DBAL\Driver\AbstractException;
 use Doctrine\DBAL\Exception\DeadlockException;
+use Nowo\VaultBundle\ClientApi\VaultClientApiController;
 use Nowo\VaultBundle\ClientApi\VaultClientApiException;
 use Nowo\VaultBundle\ClientApi\VaultClientApiListener;
 use Nowo\VaultBundle\EventListener\VaultConflictListener;
@@ -25,6 +26,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\Profiler\Profiler;
 use Throwable;
 
+use function count;
 use function json_decode;
 
 final class VaultClientApiListenerTest extends TestCase
@@ -74,6 +76,41 @@ final class VaultClientApiListenerTest extends TestCase
             $response = new Response();
             $listener->onResponse(new ResponseEvent($this->createStub(HttpKernelInterface::class), Request::create($path), $type, $response));
             self::assertFalse($response->headers->has('X-Request-Id'));
+        }
+    }
+
+    /**
+     * Audit ZOK-L1: before the router ran there is only the path, and an encoded or prefixed one is a path of the API too.
+     */
+    #[Test]
+    public function theProfilerIsOffBeforeTheRouterForEverySpelling(): void
+    {
+        $paths    = ['/api/vault/%761/me', '/%61pi/vault/v1/items', '/clients/api/vault/v1/me', '/clients/api/%76ault/v1/none'];
+        $listener = new VaultClientApiListener(new VaultConflictListener(), $profiler = $this->createMock(Profiler::class));
+        $profiler->expects(self::exactly(count($paths)))->method('disable');
+        foreach ([...$paths, '/api/vault/%25761/me', '/api/vault%2Fv10/me'] as $path) {
+            $listener->onRequest(new RequestEvent($this->createStub(HttpKernelInterface::class), Request::create($path), HttpKernelInterface::MAIN_REQUEST));
+        }
+    }
+
+    /**
+     * After it, the matched controller decides: ours under any path, and not a page of the application that only looks alike.
+     */
+    #[Test]
+    public function theMatchedControllerDecides(): void
+    {
+        foreach ([
+            ['/somewhere/else', VaultClientApiController::class . '::me', true],
+            ['/docs/api/vault/v1/intro', 'App\\DocsController::page', false],
+            ['/docs/api/vault/v1/intro', null, true],
+            ['/api/vault/v1/own', 'App\\OwnController::page', true],
+            ['/somewhere/else', [new VaultConflictListener(), 'x'], false],
+        ] as [$path, $controller, $expected]) {
+            $request = Request::create($path);
+            if ($controller !== null) {
+                $request->attributes->set('_controller', $controller);
+            }
+            self::assertSame($expected, VaultClientApiListener::isApi($request), $path);
         }
     }
 

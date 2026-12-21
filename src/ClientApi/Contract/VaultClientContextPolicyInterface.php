@@ -25,7 +25,9 @@ interface VaultClientContextPolicyInterface
     public function contextsFor(VaultClientPrincipal $principal): array;
 
     /**
-     * The vaults and the features of one context, or null when the person may not use it.
+     * The vaults and the features of one context, or null when the person may not use it: not a member, or the vault is
+     * closed for this person **in this context**. This is the answer the API relies on; a source of tokens that checks the
+     * module may have checked it for another context.
      */
     public function vaultsIn(VaultClientPrincipal $principal, string $contextKey): ?VaultClientVaults;
 

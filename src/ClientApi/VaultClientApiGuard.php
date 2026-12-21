@@ -34,6 +34,7 @@ use Throwable;
 
 use function is_string;
 use function preg_match;
+use function rawurldecode;
 use function strlen;
 
 /**
@@ -138,7 +139,8 @@ final readonly class VaultClientApiGuard
     }
 
     /**
-     * `POST /logout`: any valid token, also when the vault is closed for the person.
+     * `POST /logout`: any valid token, also when the vault is closed for the person. When the application does not say who
+     * that is, the request spends the budget of the address and only the application learns of the sign-out.
      */
     public function logOut(Request $request): void
     {
@@ -146,7 +148,13 @@ final readonly class VaultClientApiGuard
         try {
             $principal = $this->principals->resolve($token, $this->describe($request));
         } catch (VaultModuleForbiddenException $forbidden) {
-            $principal = $forbidden->principal ?? throw new VaultClientApiException(403, 'module_forbidden');
+            $principal = $forbidden->principal;
+            if (!$principal instanceof VaultClientPrincipal) {
+                $this->spendAddress($request);
+                $this->revoker?->revoke(null, $token, $this->describe($request));
+
+                return;
+            }
         }
         if (!$principal instanceof VaultClientPrincipal) {
             $this->refuseToken($request);
@@ -221,13 +229,21 @@ final readonly class VaultClientApiGuard
     }
 
     /**
-     * No valid token: only these requests spend the budget of the address.
+     * No valid token: these requests spend the budget of the address, and so does a sign-out of nobody known.
      */
     private function refuseToken(Request $request): never
     {
-        $wait = $this->budget->spendAddress($request->getClientIp());
+        $this->spendAddress($request);
 
-        throw $wait === null ? new VaultClientApiException(401, 'invalid_token', ['WWW-Authenticate' => 'Bearer error="invalid_token"']) : VaultClientApiException::rateLimited($wait);
+        throw new VaultClientApiException(401, 'invalid_token', ['WWW-Authenticate' => 'Bearer error="invalid_token"']);
+    }
+
+    private function spendAddress(Request $request): void
+    {
+        $wait = $this->budget->spendAddress($request->getClientIp());
+        if ($wait !== null) {
+            throw VaultClientApiException::rateLimited($wait);
+        }
     }
 
     private function requireScope(VaultClientSession $session, string $scope): void
@@ -303,7 +319,7 @@ final readonly class VaultClientApiGuard
 
     private function describe(Request $request): VaultClientRequest
     {
-        return new VaultClientRequest($request->getMethod(), $request->getPathInfo(), $request->getClientIp(), $request->headers->get($this->contextHeader), VaultClientRequestId::of($request));
+        return new VaultClientRequest($request->getMethod(), rawurldecode($request->getPathInfo()), $request->getClientIp(), $request->headers->get($this->contextHeader), VaultClientRequestId::of($request));
     }
 
     /**

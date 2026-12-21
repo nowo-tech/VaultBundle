@@ -88,7 +88,7 @@ use const PHP_VERSION_ID;
  * - `_404`: `security.deny_status: 404`;
  * - `_ahc`: `events.after_host_commit: true` (2.1.0, opt-in);
  * - `_api`: the client API with every port and reveal (2.10.0), a clock the tests can move and small item limits;
- *   `_apiread`: the client API without reveal, recent check and token revoker;
+ *   `_apiread`: the client API without reveal, recent check and token revoker; `_prefixed`: its routes imported with a prefix;
  * - `_refs`: relation mapping with a user directory that answers references by id only (2.5.0, audit ZCM-L3);
  * - 2.0 removed paths, each of which must fail the build: `_rmchecker` (`security.access_checker` names a class that
  *   still implements the removed access port), `_rmalias` (the application aliases the removed user locator id),
@@ -133,6 +133,8 @@ final class VariantKernel extends BaseKernel
 
     private readonly ?string $clientApi;
 
+    private readonly bool $prefixed;
+
     private readonly ?string $removed;
 
     /** @var array{0: string, 1: string}|null [mode, port] of a `_compat<mode><port>` variant */
@@ -153,6 +155,7 @@ final class VariantKernel extends BaseKernel
         $this->refsDirectory             = in_array('refs', $parts, true);
         $this->passwordPolicy            = in_array('policy', $parts, true);
         $this->clientApi                 = array_values(array_intersect($parts, ['api', 'apiread']))[0] ?? null;
+        $this->prefixed                  = in_array('prefixed', $parts, true);
         $removed                         = array_values(array_intersect($parts, ['rmchecker', 'rmalias', 'rmaccess', 'rmlocator', 'rmscope', 'pemfalse']));
         $this->removed                   = $removed[0] ?? null;
         $compat                          = null;
@@ -180,6 +183,10 @@ final class VariantKernel extends BaseKernel
     {
         foreach (['framework', 'translation', 'twig'] as $file) {
             $loader->load($this->getProjectDir() . '/config/packages/' . $file . '.yaml');
+        }
+
+        if ($this->prefixed) {
+            $loader->load(static fn (ContainerBuilder $container): ContainerBuilder => $container->loadFromExtension('framework', ['router' => ['resource' => '%kernel.project_dir%/config/routes_client_api_prefixed.yaml', 'type' => 'yaml']]));
         }
 
         $byId    = $this->mapping === 'id' || $this->mapping === 'idxml';

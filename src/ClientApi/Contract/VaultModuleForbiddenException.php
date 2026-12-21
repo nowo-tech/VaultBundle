@@ -9,7 +9,7 @@ use RuntimeException;
 
 /**
  * The token is valid, but the application closed the vault for this person (2.10.0): `403 module_forbidden`. Pass the
- * principal when it is known: the denied event then names the person, and the client can still sign out.
+ * principal when it is known: the denied event then names the person. Signing out works with and without it.
  */
 final class VaultModuleForbiddenException extends RuntimeException
 {
