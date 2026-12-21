@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Exception;
 
 use InvalidArgumentException;
+use Nowo\VaultBundle\Support\VaultPasswordRules;
 
 /**
  * Fields of a client call were refused (2.9.0): names and codes only, never a value. The message is fixed and does not
@@ -22,8 +23,8 @@ final class VaultInvalidFieldsException extends InvalidArgumentException
     public const INVALID = 'invalid';
 
     /** Password policy of the owner. */
-    public const MIN_LENGTH  = 'min_length';
-    public const MIN_CLASSES = 'min_classes';
+    public const MIN_LENGTH  = VaultPasswordRules::MIN_LENGTH;
+    public const MIN_CLASSES = VaultPasswordRules::MIN_CLASSES;
 
     /**
      * @param array<array-key, list<string>> $fields field name => codes

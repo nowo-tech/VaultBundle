@@ -21,6 +21,7 @@ use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Event\VaultGrantListQueryEvent;
+use Nowo\VaultBundle\Event\VaultItemChangeEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
 use Nowo\VaultBundle\EventListener\VaultConflictListener;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
@@ -511,7 +512,7 @@ final class VaultManageController extends AbstractController
                     // Folder and tags are the owner's organisation: a grantee with Write may change the content only (a
                     // folder move was a privilege escalation path, SEC-004 M1; the editor's folders / tags replaced the
                     // owner's, L1/L2).
-                    $this->itemUpdater->update($item, $data->title, $newPayload, $canOrganise ? $data->folder : $item->getFolder(), $user);
+                    $this->itemUpdater->update($item, $data->title, $newPayload, $canOrganise ? $data->folder : $item->getFolder(), $user, $canOrganise && VaultTagService::changesTags($item, $data->tags) ? [VaultItemChangeEvent::FIELD_TAGS] : []);
                     if ($canOrganise) {
                         if ($scope !== null) {
                             $item->setCatalogueHidden($data->catalogueHidden);

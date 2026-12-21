@@ -457,6 +457,30 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Resources/views/vault/_scope_context.html.twig` | Owner context slot above the scope pages (`web_ui.scope_context_template`, 2.7.0) | FR-SCOPE-MOUNT-001 |
 | `Resources/views/vault/_folder_dialog.html.twig` | Add folder dialog of the scope list toolbar, body is the folder form (`web_ui.scope_list_toolbar`, 2.7.0) | FR-SCOPE-MOUNT-001 |
 
+## Client groundwork (2.9.0)
+
+Requirements in [`../002-client-groundwork/spec.md`](../002-client-groundwork/spec.md).
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `ValueObject/VaultClientOrigin.php` | Where a client call comes from, ids only | FR-CLIENT-001 |
+| `ValueObject/VaultClientCall.php` | Actor and origin of one call | FR-CLIENT-001 |
+| `Internal/VaultClientOriginStack.php` | Origin of the running call, emptied at its end | FR-CLIENT-001 |
+| `Dto/VaultItemPatch.php` | What a patch changes, hidden from dumps | FR-CLIENT-006, FR-CLIENT-011 |
+| `Exception/VaultActionForbiddenException.php` | Visible but not allowed | FR-CLIENT-005 |
+| `Exception/VaultInvalidFieldsException.php` | Field names and codes, no value | FR-CLIENT-007 |
+| `Exception/VaultMoveSharesItemException.php` | A move that would share the item | FR-CLIENT-009 |
+| `Support/VaultPasswordRules.php` | Password rules shared by the item form and the client services | FR-CLIENT-008 |
+| `View/VaultItemDetailView.php` | Filled fields and rights of one item | FR-CLIENT-010 |
+| `Internal/VaultClientInput.php` | Checks of the values a client sends | FR-CLIENT-007 |
+| `Internal/VaultClientServiceTrait.php` | Shared steps: origin, owner key, refusals | FR-CLIENT-004, FR-CLIENT-005 |
+| `Service/VaultClientItemsInterface.php` | Items for a client (port) | FR-CLIENT-004 |
+| `Service/VaultClientItems.php` | Items for a client | FR-CLIENT-004, FR-CLIENT-006, FR-CLIENT-008, FR-CLIENT-009 |
+| `Service/VaultClientFoldersInterface.php` | Folders for a client (port) | FR-CLIENT-004 |
+| `Service/VaultClientFolders.php` | Folders for a client | FR-CLIENT-004 |
+| `Service/VaultClientGrantsInterface.php` | Item grants for a client (port) | FR-CLIENT-004 |
+| `Service/VaultClientGrants.php` | Item grants for a client | FR-CLIENT-004 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -491,6 +515,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | Private entity manager, XML mapping and conditional mapping (1.18-1.19) | 20 | 20 |
 | Forms and views (REQ-TWIG-005 / REQ-UI-003) | 5 | 5 |
 | Scope route mounting and list toolbar (2.7.0) | 6 | 6 |
-| **Total production sources** | **301** | **301** |
+| Client groundwork (2.9.0) | 17 | 17 |
+| **Total production sources** | **318** | **318** |
 
-Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 301 (2026-12-17, 2.8.0).
+Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 318 (2026-12-21, 2.9.0).

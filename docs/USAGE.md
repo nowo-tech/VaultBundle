@@ -426,6 +426,18 @@ Since 1.19.0 every hook event that carries the user also gives it as a framework
 list, policy and share events) and the ids of its resources (`getItemId()`, `getFolderId()`, `getOwnerKey()`,
 `VaultItemListResultEvent::getItemIds()`). The `UserInterface` getters were removed in 2.0 (deprecated since 1.19).
 
+Since 2.9.0:
+
+- Every event that a [client call](#client-services-290) can cause has `getClientOrigin()`: the `VaultClientOrigin` of
+  that call, or null for the vault pages, the browser extension, commands and your own code. The events of the browser
+  extension login and tokens, the catalogue, a finished health report, the decrypted export and the personal data erasure
+  do not have it: no client call reaches them.
+- `VaultItemChangeEvent::getChangedFields()` names what an `updated` or `moved` event changed: payload field names plus
+  `title`, `folder`, `tags` and `attachment`, never a value. An empty list means that none of them changed (a change of
+  the item's catalogue visibility is not named). Null means "not known": the other kinds, a stored content that cannot be
+  decrypted, or a difference under a payload key the vault does not know. Treat null as "anything may have changed".
+- `FOLDER_CHANGED` and `TAG_CHANGED` carry the acting user in `getActorId()`.
+
 The change events (`ITEM_CHANGED`, `FOLDER_CHANGED`, `TAG_CHANGED`, `GRANT_*`) are dispatched after the vault's commit.
 Inside a transaction your own code opened on the vault's connection (the vault's unit is then a savepoint) they leave
 when the vault's unit ends, unless you opt in to `events.after_host_commit: true` (2.1.0, the default from 3.0): then they
@@ -666,6 +678,7 @@ The ports you implement or call:
 | `Service\VaultItemCommandsInterface`, `…FolderCommandsInterface`, `…GrantCommandsInterface`, `…TagCommandsInterface` | `VaultUserRef` + ids → views (2.1.0) | you call them |
 | `Service\VaultItemQueryInterface` | `VaultItemCriteria` / ids → `VaultItemPage` / `VaultItemView` (2.1.0) | you call it |
 | `Service\VaultAccessCheckInterface` | `VaultUserRef` + id + `VaultAccessAction` → bool (2.1.0) | you call it |
+| `Service\VaultClientItemsInterface`, `…ClientFoldersInterface`, `…ClientGrantsInterface` | `VaultClientCall` + owner key + ids → views (2.9.0) | you call them |
 
 ### Host ports by id (2.1.0)
 
@@ -746,6 +759,66 @@ final readonly class SeedOrganisationVault
   grants, the access-check and read-only events). The role checks of the vault pages (`security.*_roles` or your
   `VaultAccessPolicyInterface`: access, create, list, revoke) are UI gates: check them in your use case before calling
   a port when your users need them.
+
+### Client services (2.9.0)
+
+For a host application that offers its vault to an API client (a desktop or mobile app). They are PHP services: the
+bundle adds no route, and your application authenticates the client and limits its calls.
+
+```php
+use Nowo\VaultBundle\Dto\VaultItemPatch;
+use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
+use Nowo\VaultBundle\Exception\VaultActionForbiddenException;
+use Nowo\VaultBundle\Exception\VaultInvalidFieldsException;
+use Nowo\VaultBundle\Exception\VaultItemChangedException;
+use Nowo\VaultBundle\Exception\VaultMoveSharesItemException;
+use Nowo\VaultBundle\Service\VaultClientItemsInterface;
+use Nowo\VaultBundle\ValueObject\VaultClientCall;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
+use Nowo\VaultBundle\ValueObject\VaultUserRef;
+
+$call = new VaultClientCall(
+    VaultUserRef::ofId($userId),
+    new VaultClientOrigin('desktop', $tokenId, $contextKey, $requestId), // the id of the token, never the token
+);
+
+$detail = $items->view($call, 'user:' . $userId, $itemId);
+$patch  = VaultItemPatch::none()->withTitle('Mail')->withFields(['username' => 'ana', 'note' => null]);
+
+try {
+    $saved = $items->patch($call, 'user:' . $userId, $itemId, $detail->item->editToken, $patch);
+} catch (VaultAccessDeniedException) {      // unknown, or not visible to this person: answer 404
+} catch (VaultActionForbiddenException) {   // visible, but not allowed: 403
+} catch (VaultItemChangedException) {       // saved by somebody else meanwhile: read it again
+} catch (VaultMoveSharesItemException) {    // ask the person, then call again with allowSharedFolder: true
+} catch (VaultInvalidFieldsException $e) {  // $e->getFields(): ['password' => ['min_length']]
+}
+```
+
+- **Origin.** Every event the call causes carries it. Client routes always pass an origin; the kit's client code cannot
+  call a command without one, and a test proves it for each event. A host listener that finds no origin uses the web
+  page's context only if there is a signed-in web session, and refuses otherwise.
+- **Owner key.** `user:<id>` or `scope:<key>`: the vault the client thinks it works in. A row of another owner is
+  answered like an unknown one. `create()` accepts the person's own vault or a scope where they may create.
+- **`view()`** gives the metadata, which fields hold a value and what the person may do. Values leave only through
+  `reveal()`, one at a time, with your veto, the limits and the audit event of the vault pages; the origin's channel is
+  in that event. Do not call `reveal()` inside a transaction.
+- **`patch()`** changes only what you set, all of it or nothing. Null clears a field; an empty string or list is refused
+  (`empty`). Title and fields need Edit; folder and tags need the organiser right. An attachment cannot be sent and stays
+  as it is. Nothing changed: no event. One `updated` event otherwise, plus `moved` for a new folder.
+- **Moving into a shared folder** shares the item with the people of that folder, so `patch()` refuses it while the
+  folder has active grants. Pass `allowSharedFolder: true` after the person agreed.
+- **Password policy.** A login password is checked like in the item form: the policy of the owner, when it has
+  `enforceOnSave`. No policy, no rule.
+- **Trash and restore** of items and folders can be repeated: the second call gives the same answer and no event.
+- **Folders and grants.** `VaultClientFoldersInterface` creates, renames, trashes and restores folders;
+  `VaultClientGrantsInterface` lists, grants and revokes on **items** only.
+- As with the 2.1 ports, the role checks of the vault pages are yours to apply.
+
+The 2.1 command ports keep their signature and behaviour: `update()` replaces the whole payload and applies no password
+policy, `moveToTrash()` refuses an item that is already in the trash, `restore()` always sends its event, `purge()`
+accepts an active item, and none of them checks the owner you expect. Use the client services for calls that come from a
+client.
 
 The entity / `UserInterface` signatures of `VaultItemCreator`, `VaultItemUpdater`, `VaultFolderService`,
 `VaultTagService`, `VaultTrashService`, `VaultGrantService::grantAs()` / `revokeAs()` and `VaultAccessGuard` stay for the

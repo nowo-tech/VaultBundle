@@ -72,10 +72,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Services for API clients: `VaultClientItemsInterface`, `VaultClientFoldersInterface` and `VaultClientGrantsInterface`.
+  Every call has an origin and the owner key it expects, says "unknown" and "not allowed" apart only to a person who can
+  see the row, checks access again on the locked row, and applies the item form's password policy. `patch()` changes only
+  what it is given (`VaultItemPatch`); trash and restore can be repeated. No route, option or migration. See
+  [USAGE](USAGE.md#client-services-290).
+- `getClientOrigin()` on every event a client call can cause: the `VaultClientOrigin` of that call, or null.
+- `VaultItemChangeEvent::getChangedFields()`: the names of the fields a save changed, never a value.
+
 ### Changed
 
 - `FOLDER_CHANGED` (`renamed`, `trashed`, `restored`, `purged`) and `TAG_CHANGED` (`created`, scope tags) carry the id of
   the acting user; it was null before.
+
+### Fixed
+
+- `VaultRevealedValue` hides its value from `VarDumper` and `var_export()` too; only `print_r()` and `var_dump()` hid it
+  before. The bundle itself never dumped one. The object can no longer be cloned.
+- The documentation of `VaultPasswordPolicyResolverInterface` did not cover saves: a null policy means no rule on
+  save, and `health.policy` in the health report.
 
 ## [2.8.0] - 2026-12-16
 

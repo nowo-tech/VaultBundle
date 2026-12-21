@@ -14,7 +14,10 @@ use Nowo\VaultBundle\Enum\VaultResourceType;
 use Nowo\VaultBundle\Event\VaultFieldRevealCheckEvent;
 use Nowo\VaultBundle\Event\VaultFolderChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
+use Nowo\VaultBundle\Event\VaultHealthAccessCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
+use Nowo\VaultBundle\Event\VaultRevealThrottledEvent;
+use Nowo\VaultBundle\Event\VaultSearchScopesEvent;
 use Nowo\VaultBundle\Event\VaultTagChangeEvent;
 use Nowo\VaultBundle\Internal\DeferredVaultEventDispatcher;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
@@ -31,6 +34,7 @@ use Nowo\VaultBundle\Support\VaultRevealedValue;
 use Nowo\VaultBundle\Tests\Stub\TestUser;
 use Nowo\VaultBundle\Tests\Support\RecordingLogger;
 use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
+use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -175,5 +179,15 @@ final class ClientOriginOnEventsTest extends TestCase
         $event = new VaultGrantPolicyCheckEvent(new TestUser('u-1'), VaultResourceType::Item, 'i', GranteeType::User, 'g', VaultPermission::Read, null);
         self::assertNull($event->getClientOrigin());
         self::assertNull((new VaultTagChangeEvent(null, 't', 'scope:x', 'created', new DateTimeImmutable()))->getClientOrigin());
+    }
+
+    #[Test]
+    public function healthThrottleAndSearchEventsGiveTheirOrigin(): void
+    {
+        foreach ([null, new VaultClientOrigin('desktop', 't', 'c', 'r')] as $origin) {
+            self::assertSame($origin, (new VaultHealthAccessCheckEvent(new TestUser('u-1'), 'scope:x', false, $origin))->getClientOrigin());
+            self::assertSame($origin, (new VaultRevealThrottledEvent('u-1', 'i', 'minute', $origin))->getClientOrigin());
+            self::assertSame($origin, (new VaultSearchScopesEvent(VaultUserRef::ofId('u-1'), $origin))->getClientOrigin());
+        }
     }
 }

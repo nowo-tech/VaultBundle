@@ -17,6 +17,9 @@ use Nowo\VaultBundle\Security\VaultScopeAccessProviderInterface;
 use Nowo\VaultBundle\Security\VaultTeamMembershipProviderInterface;
 use Nowo\VaultBundle\Service\VaultAccessCheckInterface;
 use Nowo\VaultBundle\Service\VaultCatalogue;
+use Nowo\VaultBundle\Service\VaultClientFoldersInterface;
+use Nowo\VaultBundle\Service\VaultClientGrantsInterface;
+use Nowo\VaultBundle\Service\VaultClientItemsInterface;
 use Nowo\VaultBundle\Service\VaultExtensionTokenCommandsInterface;
 use Nowo\VaultBundle\Service\VaultFolderCommandsInterface;
 use Nowo\VaultBundle\Service\VaultGrantCommandsInterface;
@@ -38,6 +41,7 @@ use Nowo\VaultBundle\Tests\App\Ports\PolicyHostPorts;
 use Nowo\VaultBundle\Tests\App\Ports\PortsUserDirectory;
 use Nowo\VaultBundle\Tests\App\Ports\PortsUserDirectoryV119;
 use Nowo\VaultBundle\Tests\App\Ports\RelationRefsUserDirectory;
+use Nowo\VaultBundle\Tests\App\Ports\SwitchablePasswordPolicies;
 use Nowo\VaultBundle\Tests\App\Security\TestReauthChecker;
 use Nowo\VaultBundle\Tests\App\Worker\NoopServicesResetter;
 use Nowo\VaultBundle\Tests\Support\Removed\LegacyAccessChecker;
@@ -119,6 +123,8 @@ final class VariantKernel extends BaseKernel
 
     private readonly bool $refsDirectory;
 
+    private readonly bool $passwordPolicy;
+
     private readonly ?string $removed;
 
     /** @var array{0: string, 1: string}|null [mode, port] of a `_compat<mode><port>` variant */
@@ -137,6 +143,7 @@ final class VariantKernel extends BaseKernel
         $this->denyStatus                = in_array('404', $parts, true) ? 404 : 403;
         $this->afterHostCommit           = in_array('ahc', $parts, true);
         $this->refsDirectory             = in_array('refs', $parts, true);
+        $this->passwordPolicy            = in_array('policy', $parts, true);
         $removed                         = array_values(array_intersect($parts, ['rmchecker', 'rmalias', 'rmaccess', 'rmlocator', 'rmscope', 'pemfalse']));
         $this->removed                   = $removed[0] ?? null;
         $compat                          = null;
@@ -175,8 +182,9 @@ final class VariantKernel extends BaseKernel
         $compat  = $this->compat;
         $ahc     = $this->afterHostCommit;
         $refs    = $this->refsDirectory;
+        $policy  = $this->passwordPolicy;
         $url     = $this->server ? '%env(VAULT_TEST_DATABASE_URL)%' : 'sqlite:///%kernel.cache_dir%/variant.db';
-        $loader->load(static function (ContainerBuilder $container) use ($byId, $xml, $ports, $worker, $url, $deny, $removed, $compat, $ahc, $refs): void {
+        $loader->load(static function (ContainerBuilder $container) use ($byId, $xml, $ports, $worker, $url, $deny, $removed, $compat, $ahc, $refs, $policy): void {
             $orm = ['naming_strategy' => 'doctrine.orm.naming_strategy.underscore_number_aware'] + (PHP_VERSION_ID >= 80400 ? ['enable_native_lazy_objects' => true] : []);
             if (!$byId) {
                 $orm['mappings'] = ['TestUser' => ['type' => 'attribute', 'dir' => '%kernel.project_dir%/Entity', 'prefix' => 'Nowo\\VaultBundle\\Tests\\App\\Entity', 'is_bundle' => false]];
@@ -204,6 +212,10 @@ final class VariantKernel extends BaseKernel
             if ($ports !== 'builtin') {
                 $vault['security']['access_checker'] = 'app.vault_ports';
                 $vault['team_membership_resolver']   = 'app.vault_ports';
+            }
+            if ($policy) {
+                $container->register('app.password_policies', SwitchablePasswordPolicies::class)->setPublic(true);
+                $vault['health'] = ['policy_resolver' => 'app.password_policies'];
             }
             match ($removed) {
                 'rmchecker' => $vault['security']['access_checker']         = 'app.legacy_checker',
@@ -276,6 +288,8 @@ final class VariantKernel extends BaseKernel
                 // 2.5.0: the token port, the catalogue, and what the tests need to seed tokens.
                 VaultExtensionTokenCommandsInterface::class, VaultCatalogue::class, VaultExtensionTokenRepositoryInterface::class,
                 VaultUserReferenceResolverInterface::class,
+                // 2.9.0: the client services.
+                VaultClientItemsInterface::class, VaultClientFoldersInterface::class, VaultClientGrantsInterface::class,
             ] as $port) {
                 $container->setAlias('test.port.' . $port, $port)->setPublic(true);
             }

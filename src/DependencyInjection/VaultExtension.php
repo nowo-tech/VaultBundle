@@ -74,6 +74,12 @@ use Nowo\VaultBundle\Security\VaultSecretAccessRateLimiter;
 use Nowo\VaultBundle\Service\VaultAccessCheckInterface;
 use Nowo\VaultBundle\Service\VaultAccessGuard;
 use Nowo\VaultBundle\Service\VaultCatalogue;
+use Nowo\VaultBundle\Service\VaultClientFolders;
+use Nowo\VaultBundle\Service\VaultClientFoldersInterface;
+use Nowo\VaultBundle\Service\VaultClientGrants;
+use Nowo\VaultBundle\Service\VaultClientGrantsInterface;
+use Nowo\VaultBundle\Service\VaultClientItems;
+use Nowo\VaultBundle\Service\VaultClientItemsInterface;
 use Nowo\VaultBundle\Service\VaultExtensionTokenCommands;
 use Nowo\VaultBundle\Service\VaultFolderCommands;
 use Nowo\VaultBundle\Service\VaultFolderCommandsInterface;
@@ -748,6 +754,10 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             VaultFolderCommands::class  => VaultFolderCommandsInterface::class,
             VaultGrantCommands::class   => VaultGrantCommandsInterface::class,
             VaultTagCommands::class     => VaultTagCommandsInterface::class,
+            // 2.9.0: the client services (an origin and the expected owner key on every call).
+            VaultClientItems::class   => VaultClientItemsInterface::class,
+            VaultClientFolders::class => VaultClientFoldersInterface::class,
+            VaultClientGrants::class  => VaultClientGrantsInterface::class,
         ] as $class => $interface) {
             $definition = $container->getDefinition($class);
             if ($class !== VaultTagCommands::class) {

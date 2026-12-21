@@ -59,6 +59,7 @@ residual risks.
 | --- | --- | --- | --- |
 | Item create (`VaultManageController::newItem`, `VaultScopeController::newItem`) | One unit: the item, its catalogue flag (scope) and its tags | Insert; tags are found or created per owner under the unique keys `(creator_id, name)` / `(owner_scope, name)` | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`. A tag created at the same time by another request: 409 `VAULT_DUPLICATE_KEY` (domain), nothing saved |
 | Item edit (`VaultManageController::editItem` POST) | One unit with the item row locked (`SELECT … FOR UPDATE`) | Row lock, then the edit token of the page compared with the row ([below](#two-people-editing-one-item)); the stored secrets kept are read from the locked row | Stale page: 409 `VAULT_ITEM_CHANGED` (domain), nothing saved, the current item shown. Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`. Duplicate new tag: 409 `VAULT_DUPLICATE_KEY` |
+| Client services (`VaultClientItemsInterface`, `…FoldersInterface`, `…GrantsInterface`, 2.9.0) | One unit per call, after a first access check without a lock | Row lock (for a patch with a folder: the folder, then the item), the grants read again, every access check again, then the edit token (patch) | `VaultItemChangedException` for an old token; an access refusal when a grant was withdrawn meanwhile; `TransientStorageFailure` for a lock conflict. Nothing saved, no event |
 | Folder trash (`VaultManageController::trashFolder`) | One unit: the active items leave the folder, then the folder is marked deleted | Updates by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002`; nothing changed (the items stay in the folder) |
 | Item trash / restore (`trashItem`, `restoreItem`) | One flush (one row) | Update by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
 | Item / folder purge (`purgeItem`, trash page) | One transaction: the resource and its grants (`purgeResourceWithGrants()`, 1.16) | Delete by id | Lock conflict: 409 `CONFLICT_001` / `CONFLICT_002` |
@@ -198,6 +199,9 @@ and is refused.
 - `tests/E2E/VaultCreateLimitDatabaseTest.php` (2.5.0, group `database`): a creation racing for the last place waits for
   the other writer's commit, counts its item and is refused (422), on the three servers; on PostgreSQL also the first
   item of an owner with no stored item (advisory lock).
+- `tests/Integration/HostPorts/ConcurrentClientCallsDatabaseTest.php` (2.9.0, group `database`): a second process holds
+  the row while a client call waits. A grant deleted, lowered or expired there no longer counts, a folder shared there
+  stops the move, and of two patches with one token only one is saved.
 - `tests/E2E/VaultUserKitDatabaseTest.php` (2.5.0, group `database`): the vault erasure joins UserKit's transaction; a
   later failing eraser and a lock wait both leave every vault row and no open nesting level, the lock error is
   reported as such, and the retry erases everything.
