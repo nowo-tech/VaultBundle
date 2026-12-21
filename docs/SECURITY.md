@@ -219,27 +219,32 @@ opens. The API makes a theft small, slow, visible and easy to stop; it cannot ma
 | An id of another organization of the same person | The vault of an item must belong to the context of the request, for filters too, and the owner key is compared again by the service that opens it | |
 | A colleague who left | Scope membership and `mayOpenSharedFrom()` are asked on every request, by list and by id | The web asks only for the grant |
 | Opening everything at once | 20 different items an hour and 60 a day for a person, exact, in the database; a new session or an empty cache changes nothing | A thief picks the best 20 first |
+| Counting or searching what a listener refuses | Pages and `hasMore` are counted over visible rows only; folders and tags do not change with a refusal; a request looks at 10,000 rows at most | An own or scope vault with hundreds of refused rows takes longer to list. A folder or tag name of a scope is shown to every member with a baseline, as on the web |
+| A path written in another way (`/api/vault/%761/me`), an import with a prefix | Headers, profiler and error format follow the decoded path and the matched route | |
 | A value in a cache, log, dump or trace | `no-store`; the profiler is off; values are kept out of dumps and arguments; errors are codes | Memory of the process |
 | A failure half way | Limit, decryption or audit fails: 503 and no value. One of your listeners fails: 500 and no value. An item counted before the failure stays counted | |
-| Guessing tokens | 60 invalid tokens a minute per address. A valid token never spends or meets that budget | |
+| Guessing tokens | 60 invalid tokens a minute per address. A valid token never spends or meets that budget, except to sign out where the vault is closed and nobody is named | |
 
 There is no CORS header and no cookie: a page of another origin cannot use the API, and a session cookie changes nothing.
 
 **What your application must do:**
 
 1. Decide for the **person in the call** in every vault listener and port, with the context of the origin
-   (`getClientOrigin()`). Refuse a client call without a person.
+   (`getClientOrigin()`). Refuse a client call without a person. Say in `vaultsIn()` where the vault is closed for the
+   person: null. A token service that checks the module may do it for another context than the one of the request.
 2. Never give the vault scopes through a token exchange. Every device needs an approval by the person, and on that page
    the vault is not ticked in advance. Recommended life of a session: 7 days without use, 30 in all.
 3. Refuse the approval of a device, and the check, in a session where an administrator acts as somebody else.
 4. Write the audit row of a reveal with the channel, and throw when you cannot: the value then does not leave.
-5. Resolve tokens, sessions and proofs on the primary database at every call.
-6. Offer a page "items this device opened": after a theft, those are the passwords to change.
-7. Hide `Authorization` and `X-Vault-Check` in access logs, traces and error reports, and keep the bodies and query
+5. End a session by its token alone (`VaultClientTokenRevokerInterface`): where the vault is closed for the person, you may
+   get no principal.
+6. Resolve tokens, sessions and proofs on the primary database at every call.
+7. Offer a page "items this device opened": after a theft, those are the passwords to change.
+8. Hide `Authorization` and `X-Vault-Check` in access logs, traces and error reports, and keep the bodies and query
    strings of `/api/vault/v1` out of them: a search text can be private.
-8. A limit per address inside your resolver counts only refused tokens, or is far above the traffic of an office.
-9. Give the client the code or secret of a check only by redirect to the app that asked. No polling, no device code.
-10. Keep `zend.exception_ignore_args=On` in production.
+9. A limit per address inside your resolver counts only refused tokens, or is far above the traffic of an office.
+10. Give the client the code or secret of a check only by redirect to the app that asked. No polling, no device code.
+11. Keep `zend.exception_ignore_args=On` in production.
 
 The origin of a call is kept on a stack for the synchronous kernel. Two client calls interleaved in Fibers within one
 request could take each other's origin off (audit ZOF-v-I5); do not run them so.

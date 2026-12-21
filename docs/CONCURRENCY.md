@@ -208,6 +208,12 @@ connection:
    waited never counts from an old snapshot (`REPEATABLE READ`).
 3. The commit comes before the decryption, the audit and every call to your application.
 
+The erasure of a person deletes the lock row first, so it waits for a request that is counting and then deletes what that
+request saved too.
+
+The limit holds at every isolation level. Keep the default one: with `SERIALIZABLE` on MariaDB, or `REPEATABLE READ` or
+`SERIALIZABLE` as the session default on PostgreSQL, most parallel reveals of **one** person fail with 503.
+
 A transaction that is already open, a lock timeout or any other storage error refuses the reveal (503). Do not call
 `VaultClientItemsInterface::reveal()` inside a transaction: with the API on it throws
 `VaultItemLimitUnavailableException`. The budgets of requests a minute are best effort in the cache, like the other

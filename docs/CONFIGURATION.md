@@ -668,7 +668,7 @@ nowo_vault:
 | `client_api.principal_resolver` | `null` | Service implementing `VaultClientPrincipalResolverInterface`: whose token is this. Turns the API on |
 | `client_api.context_policy` | `null` | Service implementing `VaultClientContextPolicyInterface`: the vaults of a context. Required with the resolver |
 | `client_api.context_header` | `X-Vault-Context` | Request header with the context key |
-| `client_api.token_revoker` | `null` | Service implementing `VaultClientTokenRevokerInterface`, for `POST /logout`. Without it the token lives until it expires, and `/me` says so |
+| `client_api.token_revoker` | `null` | Service implementing `VaultClientTokenRevokerInterface`, for `POST /logout`. It must end a session by its token alone: the principal can be null. Without it the token lives until it expires, and `/me` says so |
 | `client_api.recent_check` | `null` | Service implementing `VaultClientRecentCheckInterface`: the proof behind a check secret. Required by `reveal` |
 | `client_api.recent_check_max_age` | `600` | Seconds a proof is good for, 60 to 1800. Use never extends it |
 | `client_api.reveal` | `false` | Clients can open values. With `true` you also state that your application audits reveals (`ITEM_REVEALED`, `ITEM_COPIED`); the vault cannot detect a missing listener |

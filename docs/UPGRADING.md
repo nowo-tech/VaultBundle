@@ -135,6 +135,9 @@ another zone and corrected the difference yourself, remove that correction. Gran
 were stored with: check the open ones if your code passed dates of another zone. As before, the columns hold no zone, so
 in a zone with summer time the hour that is repeated in autumn is ambiguous by one hour; run the server in UTC to avoid it.
 
+**Ids in `grantAs()`.** On MySQL and MariaDB an id in other letter case is now refused (`VaultGrantRefusedException`,
+`actor_cannot_share`). Pass the id as the item or folder gives it.
+
 **A nested boundary inside a write.** `kernel.reset`, a nested main request or a console command inside a vault write no
 longer drops the vault's entity manager at once, but when the write ends. Nothing to do.
 

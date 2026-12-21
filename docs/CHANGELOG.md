@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write failed. The manager now stays until the write has ended, and the notifications of the write are kept.
 - An item, folder or tag id that is not valid UTF-8 or has a NUL byte gave a database error on PostgreSQL in the query port and the
   repositories. It is now answered like an unknown id.
+- `VaultGrantService::grantAs()` accepted an item or folder id in other letter case on MySQL and MariaDB, and stored a grant
+  with that spelling, which gave no access. It now refuses it (`actor_cannot_share`), as the grant ports already did. The
+  other services that take a raw id still find the row there, with the access of that row; the client API and the web
+  routes work with the exact id. `revokeAs()` still removes a grant stored like that.
 
 ### Security
 

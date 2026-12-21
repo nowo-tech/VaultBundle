@@ -137,6 +137,9 @@ security:
             security: false        # the vault checks the bearer token itself
 ```
 
+With a `prefix` on the import, change the pattern too. The answers keep their security headers and stay out of the
+profiler.
+
 Then follow [Client API](USAGE.md#client-api-2100) and the [configuration](CONFIGURATION.md#client-api-client_api).
 
 ## Demo

@@ -55,7 +55,8 @@ As a person, I sign out, or lose access, and the next request is refused.
 - **FR-API-003** Uniform answers: one 404 for an id that is unknown, trashed, of another context or not visible; one 403
   for every bad check secret. The exact reason goes to the host in `CLIENT_DENIED`.
 - **FR-API-004** Context: the owner key of an item belongs to the context, or the item is another person's own, shared
-  with the caller, and `mayOpenSharedFrom()` allows it. The same rule for lists, filters and ids.
+  with the caller, and `mayOpenSharedFrom()` allows it. The same rule for lists, filters and ids. `vaultsIn()` is where the
+  host says that the vault is closed in a context; the documented token source passes the context of the request (ZOK-M1).
 - **FR-API-005** Recent check: bound to person and session, at most `recent_check_max_age` old, never extended by use,
   verified by the host and compared again by the vault. `VaultClientCheckSecret` makes and compares it.
 - **FR-API-006** Reveal: one field, or every field that is not secret (`details`). Veto per field, kit limits, item limit,
@@ -64,10 +65,18 @@ As a person, I sign out, or lose access, and the next request is refused.
   `VaultClientItemsInterface::reveal()`. Budgets of requests per address (invalid tokens only) and per session in the cache.
 - **FR-API-008** Answers: `no-store`, no CORS, no cookie, profiler off, error codes with a request id, names of fields and
   never a value. The OpenAPI file matches the routes and the answers (test).
-- **FR-API-009** Personal data: the uses of a person are exported and erased, and purged after a day.
+- **FR-API-009** Personal data: the uses of a person are exported and erased, and purged after a day. An erasure waits for
+  a request that is counting and takes its use too (ZOK-L4).
 - **FR-API-010** Fixes for a network API: expiry of grants in the server's time zone (ZOF-I3), the private manager stays
   during a write unit (ZOF-v-L1), ids that are not UTF-8 are unknown ids (ZOF-v-I4), passwords stay out of traces and
   dumps (ZOF-v-I6).
+
+- **FR-API-011** Pages: `page`, `pageSize` and `hasMore` count rows the person can see, for every reason a row can be
+  refused. Rows are read in blocks of a fixed size, at most 10,000 for a request (ZOK-L2).
+- **FR-API-012** Sign-out: every valid token can end its session, also when the vault is closed and the application names
+  nobody; that costs the budget of the address (ZOK-L3).
+- **FR-API-013** What surrounds an answer (FR-API-008) follows the decoded path and the matched route, with any prefix
+  (ZOK-L1).
 
 ## Success Criteria
 
