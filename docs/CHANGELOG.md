@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.9.0] - 2026-12-21](#290---2026-12-21)
 - [[2.8.0] - 2026-12-16](#280---2026-12-16)
 - [[2.7.0] - 2026-12-15](#270---2026-12-15)
 - [[2.6.1] - 2026-12-13](#261---2026-12-13)
@@ -72,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-21
+
 ### Added
 
 - Services for API clients: `VaultClientItemsInterface`, `VaultClientFoldersInterface` and `VaultClientGrantsInterface`.
@@ -119,6 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the item creator and updater, the tag and folder services and the payload cryptographers, and the closures of the
   write units no longer capture them. With `zend.exception_ignore_args=Off`, the trace of an exception thrown by a
   listener during a write could hold them. Affects 2.1.0 to 2.8.x.
+
+[2.9.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v2.9.0
 
 ## [2.8.0] - 2026-12-16
 
@@ -1667,7 +1672,7 @@ First stable release of **VaultBundle** — password and secrets vault for Symfo
 - Replaced Yopass share/E2E scaffolding with vault domain model
 - Documentation rewritten for vault use cases
 
-[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.9.0...HEAD
 [1.3.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.3.0
 [1.2.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.2.0
 [1.1.5]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.1.5
