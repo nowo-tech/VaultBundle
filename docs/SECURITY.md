@@ -197,7 +197,7 @@ authenticating the client, its token and its rate limits are the host's work.
 | A grantee id the policy sees in one form and the database stores in another (a NUL byte on PostgreSQL) | Empty, over 128 characters, not UTF-8 or a control character: `grantee_not_allowed` before any other rule, also in `grantAs()` and on the share page (audit ZOF-L4) |
 | A client overwrites what it did not see | Omitted fields stay, an empty value is refused, the edit token must match |
 | Values in errors, events or dumps | Field names and codes only; `VaultItemPatch` hides its content from dumps and cannot be serialized |
-| Values in a stack trace (`zend.exception_ignore_args=Off`) or a listener's backtrace | Titles, fields, tags and names are `#[\SensitiveParameter]`; the write units' closures capture an `Internal\HiddenInput` that hides them; a test throws from every event listener (audit ZOF-L2) |
+| Values in a stack trace (`zend.exception_ignore_args=Off`) or a listener's backtrace | Titles, fields, tags and names are `#[\SensitiveParameter]`; the write units' closures capture an `Internal\HiddenInput` that hides them; a test throws from every event listener (audit ZOF-L2). Field values never appear. Titles, tag names and folder names still appear inside the stored rows (item, tag and folder entities) that Doctrine and the event frames carry |
 | A file recognised by its exact size | The size is rounded up to 10,240 bytes; the file name is not in the view |
 
 Rule for your listeners. Client routes always pass an origin; the kit's client code cannot call a command without one,

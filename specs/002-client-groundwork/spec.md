@@ -92,8 +92,10 @@ As a client on a bad connection, I send the same call twice and get the same ans
   the attachment size is rounded up to 10,240 bytes.
 - **FR-CLIENT-011** Nothing confidential in a log, an event, an exception or a dump. `VaultRevealedValue` and
   `VaultItemPatch` hide their content from every dump function. Titles, fields, tags and names are
-  `#[SensitiveParameter]`, and the closures of the write units capture an `Internal\HiddenInput`, so a trace or a
-  backtrace holds none of them, also with `zend.exception_ignore_args=Off` (audit ZOF-L2).
+  `#[SensitiveParameter]`, and the closures of the write units capture an `Internal\HiddenInput`, so no argument or
+  captured value in a trace or a backtrace holds them, also with `zend.exception_ignore_args=Off` (audit ZOF-L2). Field
+  values never appear; titles, tag names and folder names do appear inside the stored rows (item, tag and folder
+  entities) that Doctrine and the event frames carry.
 - **FR-CLIENT-012** Ids: a grantee id that is empty, longer than 128 characters, not UTF-8 or holds a control character
   is refused with `grantee_not_allowed` before any other rule (audit ZOF-L4); an item, folder or grant id that is not
   UTF-8 is unknown, never a database error (audit ZOF-I4).

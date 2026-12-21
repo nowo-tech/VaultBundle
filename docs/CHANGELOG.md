@@ -113,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Grantee ids are validated before the grant rules run: an id that is empty, longer than 128 characters, not valid
   UTF-8 or holds a control character is refused with `grantee_not_allowed`. Before, such an id could be compared by the
-  rules in one form and stored by the database in another. Affects 1.16.0 to 2.8.x.
+  rules in one form and stored by the database in another. Affects 1.16.0 to 2.8.x. Advisory: Low, after the 2.9.0
+  release.
 - Item titles, fields and tags, and folder names, are marked `#[\SensitiveParameter]` in the item and folder commands,
   the item creator and updater, the tag and folder services and the payload cryptographers, and the closures of the
   write units no longer capture them. With `zend.exception_ignore_args=Off`, the trace of an exception thrown by a

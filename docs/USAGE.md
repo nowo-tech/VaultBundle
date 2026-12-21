@@ -829,8 +829,10 @@ try {
 - **Ids.** A grantee id must be 1 to 128 characters of valid UTF-8 without a control character; any other is refused
   with `grantee_not_allowed` before your `GRANT_POLICY_CHECK` listener is asked (also in `grantAs()` and on the share
   page). An item, folder or grant id that is not UTF-8 is answered like an unknown one.
-- **Traces.** Titles, fields, tags and folder names are `#[\SensitiveParameter]` and never captured by a closure, so a
-  stack trace or a backtrace taken by your listener holds none of them. Keep `zend.exception_ignore_args=On` in
+- **Traces.** Titles, fields, tags and folder names are `#[\SensitiveParameter]` and never captured by a closure, so no
+  argument or closure in a stack trace or in a backtrace taken by your listener holds them. Field values never appear.
+  Titles, tag names and folder names still appear inside the stored rows (the item, tag and folder entities) that
+  Doctrine and the event frames carry, as in the event your listener receives. Keep `zend.exception_ignore_args=On` in
   production anyway. An own `VaultPayloadCryptographerInterface` must repeat the attribute on `encrypt()`: PHP does not
   inherit it.
 - As with the 2.1 ports, the role checks of the vault pages are yours to apply.
