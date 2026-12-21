@@ -46,6 +46,7 @@ use function array_map;
 use function array_slice;
 use function array_values;
 use function count;
+use function gc_collect_cycles;
 use function in_array;
 use function mb_strtolower;
 use function min;
@@ -71,8 +72,8 @@ final readonly class VaultClientReader
     /** How many rows of a list one request looks at. A page beyond it is refused, whatever the vault holds. */
     public const MAX_ROWS = 10_000;
 
-    /** Rows of one query: a page of the largest size and the row after it. */
-    private const BLOCK = 101;
+    /** Rows in memory at once, each with its encrypted value: a file of 500 kB is 0.9 MB, and twice that on MySQL. */
+    private const BLOCK = 25;
 
     private const ID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D';
 
@@ -147,17 +148,13 @@ final readonly class VaultClientReader
                     // Folders and tags of a colleague's own vault are not shown, so they filter nothing here.
                     throw new VaultAccessDeniedException();
                 }
-                $rows = $this->listed($session, $vault, null, function () use ($session, $type, $search): callable {
-                    $items = $this->colleaguesItems($session, $type, $search);
-
-                    return static fn (int $offset, int $limit): array => array_slice($items, $offset, $limit);
-                });
+                $rows = $this->listed($session, $vault, null, fn (): array => $this->colleaguesItems($session, $type, $search));
             } elseif ($scope === null) {
                 $this->requireOwnFilters($user, $folderId, $tagId);
-                $rows = $this->listed($session, $vault, $folderId, fn (): callable => fn (int $offset, int $limit): array => $this->items->clientPage($user, null, $folderId, $tagId, $type, $search, $offset, $limit));
+                $rows = $this->listed($session, $vault, $folderId, fn (): array => $this->items->clientIds($user, null, $folderId, $tagId, $type, $search, self::MAX_ROWS));
             } else {
                 $this->requireScopeFilters($session, $scope, $folderId, $tagId);
-                $rows = $this->visibleRows($session, $vault, fn (int $offset, int $limit): array => $this->items->clientPage(null, $scope, $folderId, $tagId, $type, $search, $offset, $limit));
+                $rows = $this->visibleRows($session, $vault, $this->items->clientIds(null, $scope, $folderId, $tagId, $type, $search, self::MAX_ROWS));
             }
 
             $skip  = ($page - 1) * $pageSize;
@@ -353,7 +350,7 @@ final readonly class VaultClientReader
         }
         $known  = [];
         $needed = [];
-        foreach ($this->visibleRows($session, $scope, fn (int $offset, int $limit): array => $this->items->clientPage(null, $scope, null, null, null, null, $offset, $limit)) as [$item]) {
+        foreach ($this->visibleRows($session, $scope, $this->items->clientIds(null, $scope, null, null, null, null, self::MAX_ROWS)) as [$item]) {
             $before = count($known);
             $folder = $item->getFolder();
             if ($folder instanceof VaultFolder) {
@@ -395,7 +392,7 @@ final readonly class VaultClientReader
      * rows. A listener may replace the rows or change the result; every row is checked again, and a list made for somebody
      * else is empty here.
      *
-     * @param callable(): (callable(int, int): list<VaultItem>) $query
+     * @param callable(): list<string|VaultItem> $query
      *
      * @return iterable<array{0: VaultItem, 1: VaultPermission}>
      */
@@ -407,9 +404,9 @@ final readonly class VaultClientReader
         $this->eventDispatcher->dispatch($question, VaultEvents::ITEM_LIST_QUERY);
         $subject = VaultUserRefs::toUser($question->getListSubjectRef()) ?? $user;
         $source  = match (true) {
-            $question->hasOverride()                  => static fn (int $offset, int $limit): array => array_slice($question->getOverrideItems(), $offset, $limit),
+            $question->hasOverride()                  => $question->getOverrideItems(),
             VaultOwner::user($user)->isUser($subject) => $query(),
-            default                                   => static fn (): array => [],
+            default                                   => [],
         };
 
         return $this->visibleRows($session, $vault, $source, function (array $items) use ($user, $origin): array {
@@ -426,17 +423,20 @@ final readonly class VaultClientReader
      *
      * Every row is checked again, whatever the query, a listener or the collation of a column let through.
      *
-     * @param callable(int, int): list<VaultItem> $source rows from an offset, at most so many
+     * @param list<string|VaultItem> $source the ids of the rows, or the rows themselves where somebody has loaded them
      * @param (callable(list<VaultItem>): list<VaultItem>)|null $listener what the application makes of a block
      *
      * @return Generator<int, array{0: VaultItem, 1: VaultPermission}>
      */
-    private function visibleRows(VaultClientSession $session, string $vault, callable $source, ?callable $listener = null): Generator
+    private function visibleRows(VaultClientSession $session, string $vault, array $source, ?callable $listener = null): Generator
     {
         $seen = [];
-        for ($offset = 0; $offset < self::MAX_ROWS; $offset += self::BLOCK) {
-            $limit       = min(self::BLOCK, self::MAX_ROWS - $offset);
-            $block       = $source($offset, $limit);
+        // One empty block for an empty list: the application may still add rows.
+        for ($offset = 0, $end = min(count($source), self::MAX_ROWS); $offset === 0 || $offset < $end; $offset += self::BLOCK) {
+            // An item holds its encrypted value, a file included, and refers to its tags, which refer to it: without this
+            // PHP keeps every block, and those of earlier requests of a worker, until it happens to look for such cycles.
+            gc_collect_cycles();
+            $block       = $this->load(array_slice($source, $offset, min(self::BLOCK, $end - $offset)));
             $rows        = $listener === null ? $block : $listener($block);
             $rows        = array_values(array_filter($rows, fn (VaultItem $item): bool => !$item->isDeleted() && $this->vaultOf($session, $item) === $vault));
             $permissions = $this->guard->resolvePermissionMap($session->user(), $rows);
@@ -447,14 +447,32 @@ final readonly class VaultClientReader
                     yield [$item, $permission];
                 }
             }
-            if (count($block) < $limit) {
-                return;
-            }
-            // An item holds its encrypted value, a file included: thousands of them do not fit in the memory of a request.
             foreach ($block as $item) {
                 $this->entityManager->detach($item);
             }
+            $block = $rows = $permissions = [];
+            unset($item, $permission);
         }
+    }
+
+    /**
+     * @param list<string|VaultItem> $rows
+     *
+     * @return list<VaultItem>
+     */
+    private function load(array $rows): array
+    {
+        $items = [];
+        $ids   = [];
+        foreach ($rows as $row) {
+            if ($row instanceof VaultItem) {
+                $items[] = $row;
+            } else {
+                $ids[] = $row;
+            }
+        }
+
+        return $ids === [] ? $items : $this->items->clientItems($ids);
     }
 
     /**

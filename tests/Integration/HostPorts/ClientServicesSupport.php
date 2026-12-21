@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Integration\HostPorts;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Nowo\VaultBundle\Doctrine\VaultEntityManager;
 use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Event\VaultEvents;
@@ -174,5 +176,33 @@ trait ClientServicesSupport
         assert($item instanceof VaultItem);
 
         return $item;
+    }
+
+    /**
+     * Whether a transaction that waited for a row somebody else changed is lost (MariaDB 11.6.2 and later, error 1020).
+     */
+    private function hasSnapshotIsolation(): bool
+    {
+        $connection = self::hostManager($this->container)->getConnection();
+        if (!$connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            return false;
+        }
+        $variable = $connection->fetchNumeric("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'");
+
+        return $variable !== false && $variable[1] === 'ON';
+    }
+
+    /**
+     * What an application does after a call of the vault failed in its transaction. The transaction must still be open,
+     * except where the server has dropped it.
+     */
+    private function rollBackIfOpen(Connection $connection): void
+    {
+        if ($connection->isTransactionActive()) {
+            $connection->rollBack();
+        } else {
+            self::assertTrue($this->hasSnapshotIsolation(), 'the transaction of the application is gone');
+        }
+        self::assertFalse($connection->isTransactionActive());
     }
 }

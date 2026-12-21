@@ -148,7 +148,7 @@ final class ConcurrentClientCallsDatabaseTest extends KernelTestCase
                 default   => ['UPDATE vault_grants SET expires_at = ? WHERE id = ?', ['2020-01-01 00:00:00', $grant->id]],
             },
         ], $host->getDatabasePlatform() instanceof PostgreSQLPlatform ? $refusal : TransientStorageFailure::class, $call);
-        $host->rollBack();
+        $this->rollBackIfOpen($host);
 
         // Repeated in a new transaction, the answer is the real one.
         $host->beginTransaction();
@@ -199,7 +199,7 @@ final class ConcurrentClientCallsDatabaseTest extends KernelTestCase
             ['UPDATE vault_folders SET name = ? WHERE id = ?', ['Held', $folder->id]],
             ['UPDATE vault_grants SET expires_at = NULL WHERE id = ?', [$grant->id]],
         ], $host->getDatabasePlatform() instanceof PostgreSQLPlatform ? VaultMoveSharesItemException::class : TransientStorageFailure::class, fn (): VaultItemView => $this->clientItems()->patch($this->call('alice'), $this->own('alice'), $item->id, $item->editToken, VaultItemPatch::none()->withFolder($folder->id)));
-        $host->rollBack();
+        $this->rollBackIfOpen($host);
         self::assertNull($this->query()->findById($item->id)?->folderId);
     }
 

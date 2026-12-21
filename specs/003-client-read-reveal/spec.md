@@ -72,7 +72,8 @@ As a person, I sign out, or lose access, and the next request is refused.
   dumps (ZOF-v-I6).
 
 - **FR-API-011** Pages: `page`, `pageSize` and `hasMore` count rows the person can see, for every reason a row can be
-  refused. Rows are read in blocks of a fixed size, at most 10,000 for a request (ZOK-L2).
+  refused. The ids are read once, at most 10,000 for a request (ZOK-L2), and
+  the rows in blocks of 25, one in memory at a time (ZOL-L1).
 - **FR-API-012** Sign-out: every valid token can end its session, also when the vault is closed and the application names
   nobody; that costs the budget of the address (ZOK-L3).
 - **FR-API-013** What surrounds an answer (FR-API-008) follows the decoded path and the matched route, with any prefix

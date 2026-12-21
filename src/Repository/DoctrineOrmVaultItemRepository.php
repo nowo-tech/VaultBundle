@@ -514,26 +514,24 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
     }
 
     /**
-     * Active items of one personal vault or one scope for a list of the client API (2.10.0), newest change first. No total:
-     * the application may refuse rows afterwards, and a total would tell how many.
+     * The ids of the active items of one personal vault or one scope for a list of the client API (2.10.0), newest change
+     * first. {@see clientItems()} loads them, a few at a time.
      *
      * @internal
      *
      * @param object|null $creator the personal owner, or null for a scope
      * @param string|null $search a part of the title and, in a personal vault, of a tag name; never a pattern
      *
-     * @return list<VaultItem>
+     * @return list<string>
      */
-    public function clientPage(?object $creator, ?string $scope, ?string $folderId, ?string $tagId, ?VaultItemType $type, ?string $search, int $offset, int $limit): array
+    public function clientIds(?object $creator, ?string $scope, ?string $folderId, ?string $tagId, ?VaultItemType $type, ?string $search, int $limit): array
     {
         $qb = $this->em()->createQueryBuilder()
-            ->select('i')
+            ->select('i.id')
             ->from(VaultItem::class, 'i')
-            ->leftJoin('i.tags', 't')->addSelect('t')
             ->where('i.deletedAt IS NULL')
             ->orderBy('i.updatedAt', SortDirection::Descending)
             ->addOrderBy('i.id', SortDirection::Ascending)
-            ->setFirstResult($offset)
             ->setMaxResults($limit);
         if ($creator !== null) {
             $qb->andWhere('i.creator = :creator')->andWhere('i.ownerScope IS NULL')->setParameter('creator', $this->userParameter($creator));
@@ -555,7 +553,35 @@ final readonly class DoctrineOrmVaultItemRepository implements VaultItemReposito
                 ->setParameter('q', '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)) . '%');
         }
 
-        return iterator_to_array(new Paginator($qb->getQuery(), fetchJoinCollection: true), false);
+        /** @var list<string> $ids */
+        $ids = $qb->getQuery()->getSingleColumnResult();
+
+        return $ids;
+    }
+
+    /**
+     * The items with these ids that are still active, with their tags, in the order of the ids (2.10.0).
+     *
+     * @internal
+     *
+     * @param list<string> $ids
+     *
+     * @return list<VaultItem>
+     */
+    public function clientItems(array $ids): array
+    {
+        /** @var array<string, VaultItem> $items */
+        $items = $this->em()->createQueryBuilder()
+            ->select('i', 't')
+            ->from(VaultItem::class, 'i', 'i.id')
+            ->leftJoin('i.tags', 't')
+            ->where('i.deletedAt IS NULL')
+            ->andWhere('i.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter(array_map(static fn (string $id): ?VaultItem => $items[$id] ?? null, $ids)));
     }
 
     /**

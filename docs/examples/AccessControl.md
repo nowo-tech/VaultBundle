@@ -23,6 +23,9 @@ VaultBundle mirrors the YopassBundle event pattern. Default access is **creator-
 | Folder access | `VaultEvents::FOLDER_ACCESS_CHECK` | Grant folder-level access |
 | **Grant list query** | `VaultEvents::GRANT_LIST_QUERY` | Limit users/teams (groups) offered when sharing items or folders |
 
+An item that an `ITEM_ACCESS_CHECK` listener refuses cannot be opened, gives no value and is not in the lists of the
+client API; the web list of a scope still shows its title, type, folder and tags to a member with a baseline, never a value.
+
 ## Grant list (share picker)
 
 When sharing an **item** or **folder**, dispatch `GRANT_LIST_QUERY` lets your app control who appears in the share form.

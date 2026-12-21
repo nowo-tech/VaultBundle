@@ -215,8 +215,13 @@ The limit holds at every isolation level. Keep the default one: with `SERIALIZAB
 `SERIALIZABLE` as the session default on PostgreSQL, most parallel reveals of **one** person fail with 503.
 
 MariaDB 11.6.2 and later turn `innodb_snapshot_isolation` on: a transaction that waited for a row somebody else changed ends
-with error 1020 instead of going on. The limit and the erasure do not depend on it. The other writes of the vault then
-answer `CONFLICT_001` or `TransientStorageFailure` more often, nothing is saved, and the request can be repeated.
+with error 1020 instead of going on. The limit does not depend on it, nor does an erasure in its own transaction. An
+erasure inside a transaction of your application that has already read something does: when a reveal of that person is
+being counted, it ends with error 1020, the whole transaction is lost, nothing is erased, and it can be repeated (MySQL
+and PostgreSQL erase correctly there). The other writes of the vault then answer `CONFLICT_001` or
+`TransientStorageFailure` more often, nothing is saved, and the request can be repeated.
+
+The server has then already dropped your transaction: check `isTransactionActive()` before you call `rollBack()`.
 
 A transaction that is already open, a lock timeout or any other storage error refuses the reveal (503). Do not call
 `VaultClientItemsInterface::reveal()` inside a transaction: with the API on it throws
@@ -266,6 +271,8 @@ budgets of the vault.
 
 ## Residual risks
 
+- **Purge of the uses of the client API.** It takes no lock row, so on MySQL and MariaDB a purge that runs at the same time
+  as erasures or reveals can end in a deadlock; all of them fail closed and can be repeated, and it runs once a day.
 - **Key rotation with writers running.** `nowo:vault:reencrypt` reads a batch, re-encrypts it and writes it
   back without a row lock: an item saved by a user between the read and the write of its batch would get its previous
   payload back. Run the rotation in a maintenance window, as [ENCRYPTION-KEY-ROTATION.md](ENCRYPTION-KEY-ROTATION.md)

@@ -401,7 +401,7 @@ Listen to `VaultEvents::ITEM_READ_ONLY_RESOLVE` and call `$event->markReadOnly()
 |-------|---------|
 | `ITEM_LIST_QUERY` | Override list queries (shared, trash, search) |
 | `ITEM_LIST_RESULT` | Filter results |
-| `ITEM_ACCESS_CHECK` | Custom ACL / read-only |
+| `ITEM_ACCESS_CHECK` | Custom ACL / read-only ([what a refusal hides](examples/AccessControl.md#events)) |
 | `ITEM_READ_ONLY_RESOLVE` | View-only mode |
 | `FOLDER_ACCESS_CHECK` | Folder ACL |
 | `GRANT_LIST_QUERY` | Limit users/teams (groups) in share UI for items and folders |
@@ -1047,11 +1047,13 @@ twice. The count is saved before the item is decrypted and is never given back. 
 - An unknown id, an id of another context, of somebody else or in the trash: the same 404.
 - Every bad check secret: the same `403 recent_check_required`. `CLIENT_DENIED` tells you the reason.
 - A list has only what the person may see now. Pages and `hasMore` are counted over those rows, so neither tells about a
-  row your application refuses. No total.
+  row your application refuses. No total. Response time still tells: a search that hits one refused row is measurably
+  slower. The web list of a scope shows refused items too. A listener is not a way to keep a title secret from members
+  with a baseline.
 - One request looks at the newest 10,000 rows of a vault at most and the list ends there; a page beyond it (`page` ×
   `pageSize`) is 422. Search and filters reach older items. Pages far back cost more: `ITEM_ACCESS_CHECK` is asked for
   every row before them too.
-- `ITEM_LIST_QUERY` (once) and `ITEM_LIST_RESULT` (for each block of about a hundred rows) are asked for `personal` and
+- `ITEM_LIST_QUERY` (once) and `ITEM_LIST_RESULT` (for each block of 25 rows) are asked for `personal` and
   `shared`. Rows you add that the person cannot open in this context are dropped, and a list made for another person is
   empty.
 - `can.reveal` of an item is false where values cannot be opened at all (the switch, or the features of the context).

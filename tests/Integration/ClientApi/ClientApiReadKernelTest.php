@@ -16,6 +16,7 @@ use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultItemAccessCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemListQueryEvent;
 use Nowo\VaultBundle\Event\VaultItemListResultEvent;
+use Nowo\VaultBundle\Tests\App\Entity\User;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -29,16 +30,20 @@ use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_merge;
+use function array_sum;
 use function array_unique;
 use function array_values;
 use function base64_encode;
 use function count;
+use function gc_collect_cycles;
 use function hash;
 use function implode;
 use function in_array;
 use function json_decode;
 use function json_encode;
+use function memory_get_peak_usage;
 use function memory_get_usage;
+use function memory_reset_peak_usage;
 use function range;
 use function sort;
 use function sprintf;
@@ -545,12 +550,6 @@ final class ClientApiReadKernelTest extends KernelTestCase
         $first = $this->scopeItem('alice', 'Seen first');
         $this->sql('UPDATE vault_items SET updated_at = ? WHERE id = ?', ['2020-01-01 00:00:00', $last]);
         $this->sql('UPDATE vault_items SET updated_at = ? WHERE id = ?', ['2030-01-01 00:00:00', $first]);
-        $fill = function (int $from, int $to) use ($first): void {
-            foreach (array_chunk(range($from, $to), 400) as $numbers) {
-                $row = "SELECT n.id, item_type, 'Hidden', creator_id, ciphertext, owner_scope, created_by_id, created_at, '2025-01-01 00:00:00', secret_changed_at, catalogue_hidden FROM vault_items i CROSS JOIN (" . implode(' UNION ALL ', array_map(static fn (int $i): string => "SELECT '" . sprintf('00000000-0000-4000-8000-%012d', $i) . "' AS id", $numbers)) . ') n WHERE i.id = ?';
-                $this->sql('INSERT INTO vault_items (id, item_type, title, creator_id, ciphertext, owner_scope, created_by_id, created_at, updated_at, secret_changed_at, catalogue_hidden) ' . $row, [$first]);
-            }
-        };
         $asked = 0;
         $this->dispatcher()->addListener(VaultEvents::ITEM_ACCESS_CHECK, function (VaultItemAccessCheckEvent $event) use (&$asked): void {
             ++$asked;
@@ -565,14 +564,14 @@ final class ClientApiReadKernelTest extends KernelTestCase
             return [array_column($answer['items'], 'title'), $answer['hasMore']];
         };
 
-        $fill(1, 350);
+        $this->fill($first, 1, 350, 'Hidden');
         self::assertSame([['Seen first'], true], $page(1, 1));
         self::assertSame([['Seen last'], false], $page(2, 1));
         self::assertSame([[], false], $page(3, 1));
         self::assertSame([['Seen first', 'Seen last'], false], $page(1, 100));
 
         // More than a request looks at: the list ends there. Nothing says why, and nothing takes for ever.
-        $fill(351, VaultClientReader::MAX_ROWS);
+        $this->fill($first, 351, VaultClientReader::MAX_ROWS, 'Hidden');
         $asked  = 0;
         $memory = memory_get_usage();
         self::assertSame([['Seen first'], false], $page(1, 1));
@@ -585,6 +584,82 @@ final class ClientApiReadKernelTest extends KernelTestCase
         self::assertSame(0, $asked, 'refused from the numbers');
         // Search still finds what lies behind the end.
         self::assertSame(['Seen last'], $this->titles('alice', 'vault=org-1&q=last'));
+    }
+
+    /**
+     * Audit ZOL-L1: items with files in them, and a page near the end. Every row before it is read, one small block at a
+     * time in memory: the peak counts, not what is left after the request.
+     */
+    #[Test]
+    public function aLatePageOfItemsWithFilesNeedsTheMemoryOfOneBlock(): void
+    {
+        $this->bootApi('private_relation_new_worker_api');
+        $first = $this->scopeItem('alice', 'Row');
+        $this->dispatcher()->addListener(VaultEvents::ITEM_ACCESS_CHECK, function (): void {
+            $this->events = []; // the recorder of the tests keeps every item
+        }, -2000);
+        self::assertSame(['Row'], $this->titles('alice', 'vault=org-1')); // what a first request loads for good
+
+        // 240 rows of 400 kB: 96 MB, a block of them 10 MB.
+        $this->sql('UPDATE vault_items SET ciphertext = ? WHERE id = ?', [str_repeat('x', 400_000), $first]);
+        $this->fill($first, 1, 239, 'Row', 20);
+
+        // The application holds entities of its own, one of them changed and not saved.
+        $host = self::hostManager($this->container);
+        $user = $host->find(User::class, $this->id('alice'));
+        self::assertInstanceOf(User::class, $user);
+        $user->setPassword('REDACTED-PENDING');
+        $held = $host->getUnitOfWork()->getIdentityMap();
+
+        foreach ([1, 23, 24] as $page) {
+            gc_collect_cycles();
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            $answer = self::json($this->api('alice', 'GET', '/items?vault=org-1&pageSize=10&page=' . $page));
+            self::assertLessThan(35_000_000, memory_get_peak_usage() - $before, 'page ' . $page);
+            self::assertCount(10, $answer['items']);
+            self::assertSame($page < 24, $answer['hasMore']);
+        }
+
+        // A worker that answers the first page again and again does not collect them either.
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        for ($i = 0; $i < 10; ++$i) {
+            self::json($this->api('alice', 'GET', '/items?vault=org-1&pageSize=1'));
+        }
+        self::assertLessThan(35_000_000, memory_get_peak_usage() - $before);
+
+        self::assertSame($held, $host->getUnitOfWork()->getIdentityMap(), 'nothing of the application is detached or cleared');
+        $host->getUnitOfWork()->computeChangeSets();
+        self::assertSame(['password'], array_keys($host->getUnitOfWork()->getEntityChangeSet($user)), 'nor its change saved');
+    }
+
+    /**
+     * Audit ZOL-I5: a listener may leave nothing of a full block. The list goes on behind it.
+     */
+    #[Test]
+    public function aBlockEmptiedByAListenerDoesNotEndTheList(): void
+    {
+        $this->bootApi();
+        $first = $this->login('alice', 'Row');
+        $this->fill($first, 1, 249, 'Row');
+        $blocks = [];
+        $this->dispatcher()->addListener(VaultEvents::ITEM_LIST_RESULT, static function (VaultItemListResultEvent $event) use (&$blocks): void {
+            $blocks[] = count($event->getItems());
+            if (count($blocks) === 1) {
+                $event->setItems([]);
+            }
+        });
+        $answer = self::json($this->api('alice', 'GET', '/items?vault=personal&pageSize=100&page=1'));
+        self::assertGreaterThan(1, count($blocks));
+        self::assertGreaterThan(0, $blocks[0]);
+        self::assertCount(100, $answer['items']);
+
+        $blocks = [];
+        $answer = self::json($this->api('alice', 'GET', '/items?vault=personal&pageSize=50&page=5'));
+        self::assertSame(250, array_sum($blocks), 'every row was read');
+        self::assertCount(50 - $blocks[0], $answer['items']);
     }
 
     /**
@@ -615,5 +690,18 @@ final class ClientApiReadKernelTest extends KernelTestCase
         $this->bootApi('private_id_new_worker_apiread');
         $id = $this->login('alice', 'T');
         self::assertFalse($can($id));
+    }
+
+    /**
+     * Copies of a stored item, older than it.
+     *
+     * @param int<1, 400> $chunk rows of one statement
+     */
+    private function fill(string $itemId, int $from, int $to, string $title, int $chunk = 400): void
+    {
+        foreach (array_chunk(range($from, $to), $chunk) as $numbers) {
+            $row = "SELECT n.id, item_type, '" . $title . "', creator_id, ciphertext, owner_scope, created_by_id, created_at, '2025-01-01 00:00:00', secret_changed_at, catalogue_hidden FROM vault_items i CROSS JOIN (" . implode(' UNION ALL ', array_map(static fn (int $i): string => "SELECT '" . sprintf('00000000-0000-4000-8000-%012d', $i) . "' AS id", $numbers)) . ') n WHERE i.id = ?';
+            $this->sql('INSERT INTO vault_items (id, item_type, title, creator_id, ciphertext, owner_scope, created_by_id, created_at, updated_at, secret_changed_at, catalogue_hidden) ' . $row, [$itemId]);
+        }
     }
 }
