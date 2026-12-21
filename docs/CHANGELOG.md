@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.10.0] - 2026-12-21](#2100---2026-12-21)
 - [[2.9.0] - 2026-12-21](#290---2026-12-21)
 - [[2.8.0] - 2026-12-16](#280---2026-12-16)
 - [[2.7.0] - 2026-12-15](#270---2026-12-15)
@@ -73,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-21
+
 ### Added
 
 - Client API for native clients with a bearer token, version 1, at `/api/vault/v1`: `/me`, `/vaults`, `/items`,
@@ -110,6 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The password of a browser extension login is a sensitive parameter everywhere, and no dump of
   `VaultBrowserExtensionAuthEvent` shows it. It could appear in a stack trace with `zend.exception_ignore_args=Off`.
+
+[2.10.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v2.10.0
 
 ## [2.9.0] - 2026-12-21
 
@@ -1710,7 +1715,7 @@ First stable release of **VaultBundle** — password and secrets vault for Symfo
 - Replaced Yopass share/E2E scaffolding with vault domain model
 - Documentation rewritten for vault use cases
 
-[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.10.0...HEAD
 [1.3.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.3.0
 [1.2.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.2.0
 [1.1.5]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.1.5
