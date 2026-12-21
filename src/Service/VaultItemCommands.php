@@ -13,6 +13,7 @@ use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultItemChangedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
+use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultCommandsTrait;
 use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Internal\VaultViews;
@@ -21,6 +22,7 @@ use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Nowo\VaultBundle\Support\VaultUserRefResolver;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Nowo\VaultBundle\View\VaultItemView;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 use function hash_equals;
@@ -51,12 +53,23 @@ final readonly class VaultItemCommands implements VaultItemCommandsInterface
     ) {
     }
 
-    public function create(VaultUserRef $actor, VaultItemType $type, string $title, array $payload, ?string $folderId = null, array $tagNames = []): VaultItemView
-    {
+    public function create(
+        VaultUserRef $actor,
+        VaultItemType $type,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $payload,
+        ?string $folderId = null,
+        #[SensitiveParameter]
+        array $tagNames = [],
+    ): VaultItemView {
         $user  = $this->actor($actor);
-        $title = self::requireText($title, self::MAX_TITLE_LENGTH, 'item title');
+        $input = new HiddenInput(['title' => self::requireText($title, self::MAX_TITLE_LENGTH, 'item title'), 'payload' => $payload, 'tags' => $tagNames]);
 
-        return $this->inUnit(function () use ($user, $type, $title, $payload, $folderId, $tagNames): VaultItemView {
+        return $this->inUnit(function () use ($user, $type, $input, $folderId): VaultItemView {
+            ['title' => $title, 'payload' => $payload, 'tags' => $tagNames] = $input->values();
+
             $folder = null;
             if ($folderId !== null) {
                 $folder = $this->folder($folderId);
@@ -74,12 +87,24 @@ final readonly class VaultItemCommands implements VaultItemCommandsInterface
         });
     }
 
-    public function createInScope(VaultUserRef $actor, string $scope, VaultItemType $type, string $title, array $payload, ?string $folderId = null, array $tagNames = []): VaultItemView
-    {
+    public function createInScope(
+        VaultUserRef $actor,
+        string $scope,
+        VaultItemType $type,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $payload,
+        ?string $folderId = null,
+        #[SensitiveParameter]
+        array $tagNames = [],
+    ): VaultItemView {
         $user  = $this->actor($actor);
-        $title = self::requireText($title, self::MAX_TITLE_LENGTH, 'item title');
+        $input = new HiddenInput(['title' => self::requireText($title, self::MAX_TITLE_LENGTH, 'item title'), 'payload' => $payload, 'tags' => $tagNames]);
 
-        return $this->inUnit(function () use ($user, $scope, $type, $title, $payload, $folderId, $tagNames): VaultItemView {
+        return $this->inUnit(function () use ($user, $scope, $type, $input, $folderId): VaultItemView {
+            ['title' => $title, 'payload' => $payload, 'tags' => $tagNames] = $input->values();
+
             // The scope gate first: a non-member learns nothing about the scope's folders (audit YF-I1).
             if ($this->guard->resolveScopeAccess($user, $scope)?->create !== true) {
                 throw new VaultAccessDeniedException();
@@ -99,12 +124,21 @@ final readonly class VaultItemCommands implements VaultItemCommandsInterface
         });
     }
 
-    public function update(VaultUserRef $actor, string $itemId, string $title, array $payload, ?string $expectedEditToken = null): VaultItemView
-    {
+    public function update(
+        VaultUserRef $actor,
+        string $itemId,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $payload,
+        ?string $expectedEditToken = null,
+    ): VaultItemView {
         $user  = $this->actor($actor);
-        $title = self::requireText($title, self::MAX_TITLE_LENGTH, 'item title');
+        $input = new HiddenInput(['title' => self::requireText($title, self::MAX_TITLE_LENGTH, 'item title'), 'payload' => $payload]);
 
-        return $this->inUnit(function () use ($user, $itemId, $title, $payload, $expectedEditToken): VaultItemView {
+        return $this->inUnit(function () use ($user, $itemId, $input, $expectedEditToken): VaultItemView {
+            ['title' => $title, 'payload' => $payload] = $input->values();
+
             $item = $this->lockedItem($itemId);
             $this->deny($user, $item, VaultAccessAction::Edit);
             if ($expectedEditToken !== null && !hash_equals(VaultItemEditToken::of($item), $expectedEditToken)) {
@@ -120,11 +154,12 @@ final readonly class VaultItemCommands implements VaultItemCommandsInterface
         $user = $this->actor($actor);
 
         return $this->inUnit(function () use ($user, $itemId, $folderId): VaultItemView {
-            $item = $this->lockedItem($itemId);
+            // The folder's row first, then the item's: every move and a folder trash lock in this order (2.9.0), so two
+            // of them never wait for each other. The answers keep their order: the item's comes first.
+            $folder = $folderId === null ? null : $this->folder($folderId);
+            $item   = $this->lockedItem($itemId);
             $this->denyUnlessOrganiser($user, $item);
-            $folder = null;
             if ($folderId !== null) {
-                $folder = $this->folder($folderId);
                 if (!$folder instanceof VaultFolder || !$folder->getOwner()->equals($item->getOwner())) {
                     throw new VaultOwnerException('The folder belongs to another owner.');
                 }
@@ -140,14 +175,15 @@ final readonly class VaultItemCommands implements VaultItemCommandsInterface
         });
     }
 
-    public function retag(VaultUserRef $actor, string $itemId, array $tagNames): VaultItemView
+    public function retag(VaultUserRef $actor, string $itemId, #[SensitiveParameter] array $tagNames): VaultItemView
     {
-        $user = $this->actor($actor);
+        $user  = $this->actor($actor);
+        $input = new HiddenInput(['tags' => $tagNames]);
 
-        return $this->inUnit(function () use ($user, $itemId, $tagNames): VaultItemView {
+        return $this->inUnit(function () use ($user, $itemId, $input): VaultItemView {
             $item = $this->lockedItem($itemId);
             $this->denyUnlessOrganiser($user, $item);
-            $this->tags->syncItemTags($item, $user, $tagNames);
+            $this->tags->syncItemTags($item, $user, $input->values()['tags']);
 
             return VaultViews::item($item);
         });

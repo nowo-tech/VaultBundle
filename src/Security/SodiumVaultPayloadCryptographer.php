@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Security;
 
+use JsonException;
 use RuntimeException;
+use SensitiveParameter;
 
 use function base64_decode;
 use function base64_encode;
 use function json_decode;
 use function json_encode;
+use function json_last_error;
+use function json_last_error_msg;
 use function sodium_crypto_secretbox;
 use function sodium_crypto_secretbox_keygen;
 use function sodium_crypto_secretbox_open;
 use function strlen;
 
-use const JSON_THROW_ON_ERROR;
+use const JSON_ERROR_NONE;
 use const SODIUM_CRYPTO_SECRETBOX_KEYBYTES;
 use const SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
 
@@ -52,10 +56,14 @@ final readonly class SodiumVaultPayloadCryptographer implements VaultPayloadCryp
     /**
      * Encrypts the JSON-encoded payload with a random nonce (base64 of nonce + ciphertext).
      */
-    public function encrypt(array $payload): string
+    public function encrypt(#[SensitiveParameter] array $payload): string
     {
-        $json   = json_encode($payload, JSON_THROW_ON_ERROR);
-        $nonce  = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        // Not JSON_THROW_ON_ERROR: the stack trace of an exception that json_encode() throws itself holds the payload.
+        $json = json_encode($payload);
+        if ($json === false) {
+            throw new JsonException(json_last_error_msg(), json_last_error());
+        }
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $cipher = sodium_crypto_secretbox($json, $nonce, $this->key);
 
         return base64_encode($nonce . $cipher);
@@ -81,7 +89,10 @@ final readonly class SodiumVaultPayloadCryptographer implements VaultPayloadCryp
         }
 
         /** @var array<string, mixed> $data */
-        $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $data = json_decode($json, true);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            throw new JsonException(json_last_error_msg(), json_last_error());
+        }
 
         return $data;
     }

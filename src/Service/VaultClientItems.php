@@ -7,6 +7,7 @@ namespace Nowo\VaultBundle\Service;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use InvalidArgumentException;
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\VaultBundle\Doctrine\VaultWriteUnit;
 use Nowo\VaultBundle\Dto\VaultItemFormData;
 use Nowo\VaultBundle\Dto\VaultItemPatch;
@@ -22,6 +23,7 @@ use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultInvalidFieldsException;
 use Nowo\VaultBundle\Exception\VaultItemChangedException;
 use Nowo\VaultBundle\Exception\VaultMoveSharesItemException;
+use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultClientInput;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Internal\VaultClientServiceTrait;
@@ -141,16 +143,27 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         ?string $folderId = null,
         #[SensitiveParameter]
         array $tagNames = [],
+        bool $allowSharedFolder = false,
     ): VaultItemView {
-        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $type, $title, $payload, $folderId, $tagNames): VaultItemView {
-            $owner  = $this->targetVault($user, $ownerKey);
-            $title  = VaultClientInput::text('title', $title, VaultItemCommandsInterface::MAX_TITLE_LENGTH);
-            $fields = VaultClientInput::newFields($type, $payload);
-            $tags   = VaultClientInput::tags($tagNames);
-            $this->checkPassword($owner, $type, $fields);
+        // The closures capture one object that hides the values: a stack trace shows what a closure captured.
+        $sent = new HiddenInput(['title' => $title, 'fields' => $payload, 'tags' => $tagNames]);
 
-            return $this->inUnit(function () use ($user, $owner, $type, $title, $fields, $folderId, $tags): VaultItemView {
-                $folder = $folderId === null ? null : $this->usableFolder($user, $owner, VaultRowLock::find($this->entityManager, VaultFolder::class, $folderId), $this->scopeItems);
+        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $type, $sent, $folderId, $allowSharedFolder): VaultItemView {
+            $owner                                                       = $this->targetVault($user, $ownerKey);
+            ['title' => $title, 'fields' => $fields, 'tags' => $tagNames] = $sent->values();
+
+            $input = new HiddenInput([
+                'title'  => VaultClientInput::text('title', $title, VaultItemCommandsInterface::MAX_TITLE_LENGTH),
+                'fields' => VaultClientInput::newFields($type, $fields),
+                'tags'   => VaultClientInput::tags($tagNames),
+            ]);
+            $this->checkPassword($owner, $type, $input->values()['fields']);
+
+            return $this->inUnit(function () use ($user, $owner, $type, $input, $folderId, $allowSharedFolder): VaultItemView {
+                ['title' => $title, 'fields' => $fields, 'tags' => $tags] = $input->values();
+
+                $folder = $folderId === null ? null : $this->usableFolder($user, $owner, $this->lockedFolder($folderId), $this->scopeItems);
+                $this->mustNotShare($allowSharedFolder, $folder);
                 // Every field of the type is stored, as the item form does.
                 $payload = array_replace((new VaultItemFormData($type))->toPayload(), $fields);
                 $scope   = $owner->getScope();
@@ -171,20 +184,22 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $itemId, $editToken, $patch, $allowSharedFolder): VaultItemView {
             [$item]   = $this->patchable($user, $ownerKey, $itemId, $patch, false);
             $newTitle = $patch->title();
-            $title    = $newTitle === null ? null : VaultClientInput::text('title', $newTitle, VaultItemCommandsInterface::MAX_TITLE_LENGTH);
-            $changes  = VaultClientInput::changes($item->getItemType(), $patch->fields());
             $tagNames = $patch->tagNames();
-            $tags     = $tagNames === null ? null : VaultClientInput::tags($tagNames);
-            $this->checkPassword($item->getOwner(), $item->getItemType(), $changes);
+            $input    = new HiddenInput([
+                'title'  => $newTitle === null ? null : VaultClientInput::text('title', $newTitle, VaultItemCommandsInterface::MAX_TITLE_LENGTH),
+                'fields' => VaultClientInput::changes($item->getItemType(), $patch->fields()),
+                'tags'   => $tagNames === null ? null : VaultClientInput::tags($tagNames),
+            ]);
+            $this->checkPassword($item->getOwner(), $item->getItemType(), $input->values()['fields']);
 
-            return $this->inUnit(function () use ($user, $ownerKey, $itemId, $editToken, $patch, $allowSharedFolder, $title, $changes, $tags): VaultItemView {
+            return $this->inUnit(function () use ($user, $ownerKey, $itemId, $editToken, $patch, $allowSharedFolder, $input): VaultItemView {
+                ['title' => $title, 'fields' => $changes, 'tags' => $tags] = $input->values();
+
                 [$item, $folder] = $this->patchable($user, $ownerKey, $itemId, $patch, true);
                 if (!hash_equals(VaultItemEditToken::of($item), $editToken)) {
                     throw new VaultItemChangedException();
                 }
-                if (!$allowSharedFolder && $folder instanceof VaultFolder && $folder->getId() !== $item->getFolder()?->getId() && $this->hasActiveGrants($folder)) {
-                    throw new VaultMoveSharesItemException();
-                }
+                $this->mustNotShare($allowSharedFolder || $folder?->getId() === $item->getFolder()?->getId(), $folder);
 
                 $retag = $tags !== null && VaultTagService::changesTags($item, $tags);
                 if ($tags !== null && $retag) {
@@ -222,15 +237,24 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         });
     }
 
-    public function restore(VaultClientCall $call, string $ownerKey, string $itemId): VaultItemView
+    public function restore(VaultClientCall $call, string $ownerKey, string $itemId, bool $allowSharedFolder = false): VaultItemView
     {
-        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $itemId): VaultItemView {
-            $this->mustRestore($user, $this->visibleItem($user, $ownerKey, $itemId, false, allowTrashed: true));
+        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $itemId, $allowSharedFolder): VaultItemView {
+            $item = $this->visibleItem($user, $ownerKey, $itemId, false, allowTrashed: true);
+            $this->mustRestore($user, $item);
+            $folderId = $item->getFolder()?->getId();
 
-            return $this->inUnit(function () use ($user, $ownerKey, $itemId): VaultItemView {
-                $item = $this->visibleItem($user, $ownerKey, $itemId, true, allowTrashed: true);
+            return $this->inUnit(function () use ($user, $ownerKey, $itemId, $folderId, $allowSharedFolder): VaultItemView {
+                // The folder first, then the item, as patch() does: nobody shares the folder between the check and the commit.
+                $folder = $folderId === null ? null : $this->lockedFolder($folderId);
+                $item   = $this->visibleItem($user, $ownerKey, $itemId, true, allowTrashed: true);
                 $this->mustRestore($user, $item);
                 if ($item->isDeleted()) {
+                    if ($item->getFolder()?->getId() !== $folderId) {
+                        // Another folder than the locked one: the item was moved and trashed again meanwhile.
+                        throw new TransientStorageFailure();
+                    }
+                    $this->mustNotShare($allowSharedFolder, $folder);
                     $this->trash->restoreItem($item, $user);
                 }
 
@@ -267,16 +291,23 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         return [$item, $folderId === null ? null : $this->usableFolder($user, $item->getOwner(), $target, $this->scopeItems)];
     }
 
-    private function hasActiveGrants(VaultFolder $folder): bool
+    /**
+     * An item in a folder with active grants is shared with its people. Call it with the folder's row locked.
+     *
+     * @throws VaultMoveSharesItemException unless the caller allowed that
+     */
+    private function mustNotShare(bool $allowed, ?VaultFolder $folder): void
     {
+        if ($allowed || !$folder instanceof VaultFolder) {
+            return;
+        }
+
         $now = $this->clock?->now() ?? new DateTimeImmutable();
         foreach ($this->grants->listForResource(VaultResourceType::Folder, $folder->getId()) as $grant) {
             if ($grant->isActiveAt($now)) {
-                return true;
+                throw new VaultMoveSharesItemException();
             }
         }
-
-        return false;
     }
 
     /**

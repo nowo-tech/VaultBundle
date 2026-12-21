@@ -9,6 +9,7 @@ use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Nowo\VaultBundle\View\VaultFolderView;
+use SensitiveParameter;
 
 /**
  * Folder writes for a host (2.1.0, DDD-host checklist B1, REQ-ARCH-001 rules 1 and 3): actor as a {@see VaultUserRef},
@@ -25,18 +26,18 @@ interface VaultFolderCommandsInterface
     /**
      * Creates a personal folder of the actor, optionally inside one of the actor's active folders.
      */
-    public function create(VaultUserRef $actor, string $name, ?string $parentId = null): VaultFolderView;
+    public function create(VaultUserRef $actor, #[SensitiveParameter] string $name, ?string $parentId = null): VaultFolderView;
 
     /**
      * Creates a folder owned by a scope; the actor needs `create` in the scope and the parent must belong to it.
      */
-    public function createInScope(VaultUserRef $actor, string $scope, string $name, ?string $parentId = null): VaultFolderView;
+    public function createInScope(VaultUserRef $actor, string $scope, #[SensitiveParameter] string $name, ?string $parentId = null): VaultFolderView;
 
     /**
      * Renames an active folder: its owner's organisation (the personal owner, or a scope member who may Share the
      * folder; a Write grantee may not).
      */
-    public function rename(VaultUserRef $actor, string $folderId, string $name): VaultFolderView;
+    public function rename(VaultUserRef $actor, string $folderId, #[SensitiveParameter] string $name): VaultFolderView;
 
     /**
      * Moves an active folder to the trash (Delete); its active items leave the folder. Returns how many did.

@@ -9,15 +9,16 @@ use Nowo\VaultBundle\Doctrine\VaultWriteUnit;
 use Nowo\VaultBundle\Entity\VaultFolder;
 use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
+use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultClientInput;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Internal\VaultClientServiceTrait;
-use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Internal\VaultViews;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Nowo\VaultBundle\Support\VaultUserRefResolver;
 use Nowo\VaultBundle\ValueObject\VaultClientCall;
 use Nowo\VaultBundle\View\VaultFolderView;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
@@ -44,15 +45,18 @@ final readonly class VaultClientFolders implements VaultClientFoldersInterface
     ) {
     }
 
-    public function create(VaultClientCall $call, string $ownerKey, string $name, ?string $parentId = null): VaultFolderView
+    public function create(VaultClientCall $call, string $ownerKey, #[SensitiveParameter] string $name, ?string $parentId = null): VaultFolderView
     {
-        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $name, $parentId): VaultFolderView {
-            $owner = $this->targetVault($user, $ownerKey);
-            $name  = VaultClientInput::text('name', $name, VaultFolderCommandsInterface::MAX_NAME_LENGTH);
+        $input = new HiddenInput(['name' => $name]);
 
-            return $this->inUnit(function () use ($user, $owner, $name, $parentId): VaultFolderView {
-                $parent = $parentId === null ? null : $this->usableFolder($user, $owner, VaultRowLock::find($this->entityManager, VaultFolder::class, $parentId), $this->scopeItems);
+        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $input, $parentId): VaultFolderView {
+            $owner = $this->targetVault($user, $ownerKey);
+            VaultClientInput::text('name', $input->values()['name'], VaultFolderCommandsInterface::MAX_NAME_LENGTH);
+
+            return $this->inUnit(function () use ($user, $owner, $input, $parentId): VaultFolderView {
+                $parent = $parentId === null ? null : $this->usableFolder($user, $owner, $this->lockedFolder($parentId), $this->scopeItems);
                 $scope  = $owner->getScope();
+                $name   = $input->values()['name'];
 
                 return VaultViews::folder($scope === null
                     ? $this->folders->create($name, $user, $parent)
@@ -61,9 +65,11 @@ final readonly class VaultClientFolders implements VaultClientFoldersInterface
         });
     }
 
-    public function rename(VaultClientCall $call, string $ownerKey, string $folderId, string $name): VaultFolderView
+    public function rename(VaultClientCall $call, string $ownerKey, string $folderId, #[SensitiveParameter] string $name): VaultFolderView
     {
-        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $folderId, $name): VaultFolderView {
+        $input = new HiddenInput(['name' => $name]);
+
+        return $this->forClient($call, function (UserInterface $user) use ($ownerKey, $folderId, $input): VaultFolderView {
             $check = function (bool $lock) use ($user, $ownerKey, $folderId): VaultFolder {
                 $folder = $this->visibleFolder($user, $ownerKey, $folderId, $lock);
                 self::mustBeAllowed($this->guard->canAccessFolder($user, $folder, VaultAccessAction::Edit) && $this->guard->canOrganiseFolder($user, $folder));
@@ -71,9 +77,9 @@ final readonly class VaultClientFolders implements VaultClientFoldersInterface
                 return $folder;
             };
             $check(false);
-            $name = VaultClientInput::text('name', $name, VaultFolderCommandsInterface::MAX_NAME_LENGTH);
+            VaultClientInput::text('name', $input->values()['name'], VaultFolderCommandsInterface::MAX_NAME_LENGTH);
 
-            return $this->inUnit(fn (): VaultFolderView => VaultViews::folder($this->folders->rename($check(true), $name, $user)));
+            return $this->inUnit(fn (): VaultFolderView => VaultViews::folder($this->folders->rename($check(true), $input->values()['name'], $user)));
         });
     }
 

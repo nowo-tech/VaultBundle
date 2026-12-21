@@ -10,6 +10,7 @@ use Nowo\VaultBundle\Entity\VaultFolder;
 use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultOwnerException;
+use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultCommandsTrait;
 use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Internal\VaultViews;
@@ -17,6 +18,7 @@ use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Nowo\VaultBundle\Support\VaultUserRefResolver;
 use Nowo\VaultBundle\ValueObject\VaultUserRef;
 use Nowo\VaultBundle\View\VaultFolderView;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
@@ -41,12 +43,12 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
     ) {
     }
 
-    public function create(VaultUserRef $actor, string $name, ?string $parentId = null): VaultFolderView
+    public function create(VaultUserRef $actor, #[SensitiveParameter] string $name, ?string $parentId = null): VaultFolderView
     {
-        $user = $this->actor($actor);
-        $name = self::requireText($name, self::MAX_NAME_LENGTH, 'folder name');
+        $user  = $this->actor($actor);
+        $input = new HiddenInput(['name' => self::requireText($name, self::MAX_NAME_LENGTH, 'folder name')]);
 
-        return $this->inUnit(function () use ($user, $name, $parentId): VaultFolderView {
+        return $this->inUnit(function () use ($user, $input, $parentId): VaultFolderView {
             $parent = null;
             if ($parentId !== null) {
                 $parent = $this->find($parentId);
@@ -55,16 +57,16 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
                 }
             }
 
-            return VaultViews::folder($this->folders->create($name, $user, $parent));
+            return VaultViews::folder($this->folders->create($input->values()['name'], $user, $parent));
         });
     }
 
-    public function createInScope(VaultUserRef $actor, string $scope, string $name, ?string $parentId = null): VaultFolderView
+    public function createInScope(VaultUserRef $actor, string $scope, #[SensitiveParameter] string $name, ?string $parentId = null): VaultFolderView
     {
-        $user = $this->actor($actor);
-        $name = self::requireText($name, self::MAX_NAME_LENGTH, 'folder name');
+        $user  = $this->actor($actor);
+        $input = new HiddenInput(['name' => self::requireText($name, self::MAX_NAME_LENGTH, 'folder name')]);
 
-        return $this->inUnit(function () use ($user, $scope, $name, $parentId): VaultFolderView {
+        return $this->inUnit(function () use ($user, $scope, $input, $parentId): VaultFolderView {
             // The scope gate first: a non-member learns nothing about the scope's folders (audit YF-I1).
             if ($this->guard->resolveScopeAccess($user, $scope)?->create !== true) {
                 throw new VaultAccessDeniedException();
@@ -78,16 +80,16 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
             }
 
             // createInScope() checks `create` in the scope and that the parent belongs to it.
-            return VaultViews::folder($this->folders->createInScope($user, $name, $scope, $parent));
+            return VaultViews::folder($this->folders->createInScope($user, $input->values()['name'], $scope, $parent));
         });
     }
 
-    public function rename(VaultUserRef $actor, string $folderId, string $name): VaultFolderView
+    public function rename(VaultUserRef $actor, string $folderId, #[SensitiveParameter] string $name): VaultFolderView
     {
-        $user = $this->actor($actor);
-        $name = self::requireText($name, self::MAX_NAME_LENGTH, 'folder name');
+        $user  = $this->actor($actor);
+        $input = new HiddenInput(['name' => self::requireText($name, self::MAX_NAME_LENGTH, 'folder name')]);
 
-        return $this->inUnit(function () use ($user, $folderId, $name): VaultFolderView {
+        return $this->inUnit(function () use ($user, $folderId, $input): VaultFolderView {
             $folder = $this->allowed($user, $folderId, VaultAccessAction::Edit, false);
             // A folder's name is its owner's organisation (audit YF-I6, as the pages): the personal owner, or a scope
             // member who may Share the folder; a Write grantee may not rename it.
@@ -95,7 +97,7 @@ final readonly class VaultFolderCommands implements VaultFolderCommandsInterface
                 throw new VaultAccessDeniedException();
             }
 
-            return VaultViews::folder($this->folders->rename($folder, $name, $user));
+            return VaultViews::folder($this->folders->rename($folder, $input->values()['name'], $user));
         });
     }
 

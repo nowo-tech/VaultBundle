@@ -501,6 +501,11 @@ final class VaultManageController extends AbstractController
                 // the committed row: its stored secrets are kept from that row (never from this page's older read),
                 // and a page opened before that save is refused instead of overwriting it.
                 $this->inWriteUnit(function () use ($item, $data, $request, $cleared, $token, $canOrganise, $scope, $user): void {
+                    // 2.9.0: a new folder's row first, then the item's, as every other move does; the other way round two
+                    // moves could wait for each other.
+                    if ($canOrganise && $data->folder instanceof VaultFolder && $data->folder->getId() !== $item->getFolder()?->getId()) {
+                        $this->writeUnit?->lockForUpdate($data->folder);
+                    }
                     $this->writeUnit?->lockForUpdate($item);
                     if (is_string($token) && $token !== '' && !hash_equals(VaultItemEditToken::of($item), $token)) {
                         throw new VaultItemChangedException();

@@ -17,6 +17,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Enum\VaultResourceType;
+use Nowo\VaultBundle\Internal\VaultRowLock;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Psr\Clock\ClockInterface;
@@ -150,12 +151,12 @@ final readonly class DoctrineOrmVaultGrantRepository implements VaultGrantReposi
     }
 
     /**
-     * Finds a grant by id.
+     * Finds a grant by id. An id that is not UTF-8 is unknown, not a database error (2.9.0).
      */
     public function findById(string $id): ?VaultGrant
     {
         /* @var VaultGrant|null */
-        return $this->em()->find(VaultGrant::class, $id);
+        return VaultRowLock::isReadableId($id) ? $this->em()->find(VaultGrant::class, $id) : null;
     }
 
     /**

@@ -62,8 +62,17 @@ final readonly class VaultItemUpdater
      * @deprecated since 2.1.0: host code calls {@see VaultItemCommandsInterface::update()} (ids and VaultUserRef, views returned); in 3.0
      *             this entity / UserInterface signature becomes internal to the bundle
      */
-    public function update(VaultItem $item, string $title, array $payload, ?VaultFolder $folder = null, ?object $actor = null, array $alsoChanged = []): VaultItem
-    {
+    public function update(
+        #[SensitiveParameter]
+        VaultItem $item,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $payload,
+        ?VaultFolder $folder = null,
+        ?object $actor = null,
+        array $alsoChanged = [],
+    ): VaultItem {
         $type          = $item->getItemType();
         $stored        = $this->storedPayload($item);
         $secretChanged = $stored === null || $this->secretChanged($type, $stored, $payload);
@@ -98,7 +107,7 @@ final readonly class VaultItemUpdater
      *
      * @internal host code calls {@see VaultItemCommandsInterface::move()}
      */
-    public function move(VaultItem $item, ?VaultFolder $folder, ?object $actor = null): VaultItem
+    public function move(#[SensitiveParameter] VaultItem $item,?VaultFolder $folder, ?object $actor = null): VaultItem
     {
         if ($item->getFolder()?->getId() === $folder?->getId()) {
             return $item;
@@ -124,8 +133,17 @@ final readonly class VaultItemUpdater
      *
      * @throws VaultDecryptionFailedException when fields change and the stored payload cannot be decrypted
      */
-    public function patch(VaultItem $item, string $title, #[SensitiveParameter] array $changes, ?VaultFolder $folder, bool $tagsChanged, object $actor): VaultItem
-    {
+    public function patch(
+        #[SensitiveParameter]
+        VaultItem $item,
+        #[SensitiveParameter]
+        string $title,
+        #[SensitiveParameter]
+        array $changes,
+        ?VaultFolder $folder,
+        bool $tagsChanged,
+        object $actor,
+    ): VaultItem {
         $type          = $item->getItemType();
         $fields        = [];
         $payload       = [];
@@ -184,7 +202,7 @@ final readonly class VaultItemUpdater
      * @param array<string, mixed> $stored
      * @param array<string, mixed> $payload
      */
-    private function secretChanged(VaultItemType $type, array $stored, array $payload): bool
+    private function secretChanged(VaultItemType $type, #[SensitiveParameter] array $stored, #[SensitiveParameter] array $payload): bool
     {
         foreach (self::secretKeys($type) as $key) {
             if ($this->text($stored[$key] ?? null) !== $this->text($payload[$key] ?? null)) {
@@ -219,7 +237,7 @@ final readonly class VaultItemUpdater
      *
      * @return list<string>|null
      */
-    private function changedPayloadFields(VaultItemType $type, array $stored, array $payload): ?array
+    private function changedPayloadFields(VaultItemType $type, #[SensitiveParameter] array $stored, #[SensitiveParameter] array $payload): ?array
     {
         $names = [];
         foreach (VaultItemFormData::payloadFields($type) as $name) {
@@ -262,7 +280,7 @@ final readonly class VaultItemUpdater
      * A field value for a comparison: a missing field is an empty one, a list (`websites`) is compared without its empty
      * rows and its keys.
      */
-    private function comparable(mixed $value): mixed
+    private function comparable(#[SensitiveParameter] mixed $value): mixed
     {
         if (is_array($value)) {
             $value = array_values(array_filter($value, static fn (mixed $entry): bool => $entry !== '' && $entry !== null));
@@ -273,7 +291,7 @@ final readonly class VaultItemUpdater
         return $value === null || is_scalar($value) ? (string) $value : $value;
     }
 
-    private function text(mixed $value): string
+    private function text(#[SensitiveParameter] mixed $value): string
     {
         return is_string($value) ? $value : '';
     }
@@ -281,7 +299,7 @@ final readonly class VaultItemUpdater
     /**
      * @param list<string>|null $changedFields
      */
-    private function dispatch(?string $actorId, VaultItem $item, string $kind, bool $secretChanged, DateTimeImmutable $now, ?array $changedFields): void
+    private function dispatch(?string $actorId, #[SensitiveParameter] VaultItem $item, string $kind, bool $secretChanged, DateTimeImmutable $now, ?array $changedFields): void
     {
         $this->eventDispatcher?->dispatch(
             new VaultItemChangeEvent($actorId, $item->getId(), $item->getOwner()->key(), $kind, $secretChanged, $now, $this->origins?->current(), $changedFields),

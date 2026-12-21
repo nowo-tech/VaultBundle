@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Service;
 
 use InvalidArgumentException;
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\VaultBundle\Dto\VaultItemPatch;
 use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
@@ -29,6 +30,9 @@ use SensitiveParameter;
  * Every method throws {@see VaultAccessDeniedException} for an unknown id, a row of another owner, a person without View
  * access and a trashed item: the same answer for all of them. {@see VaultActionForbiddenException} means that the person
  * can see the item but may not do this.
+ *
+ * Every write may throw {@see TransientStorageFailure}: another call held the same rows, or a transaction of yours is
+ * older than a change of the grants. Nothing was saved. Call again; inside a transaction of yours, repeat all of it.
  *
  * Implemented by the kit only; methods may be added in minor releases.
  */
@@ -60,11 +64,14 @@ interface VaultClientItemsInterface
      *
      * @param array<array-key, mixed> $payload field name => string or list of strings; '' and null mean "not filled"
      * @param array<array-key, mixed> $tagNames
+     * @param bool $allowSharedFolder true: the folder may have active grants, which shares the item at once
      *
      * @throws VaultAccessDeniedException also for a folder of another owner
      * @throws VaultActionForbiddenException for a scope the person is in but may not create in
      * @throws VaultInvalidFieldsException
      * @throws VaultItemCreateDeniedException when the host's item limit refuses it
+     * @throws VaultMoveSharesItemException
+     * @throws TransientStorageFailure
      */
     public function create(
         VaultClientCall $call,
@@ -77,6 +84,7 @@ interface VaultClientItemsInterface
         ?string $folderId = null,
         #[SensitiveParameter]
         array $tagNames = [],
+        bool $allowSharedFolder = false,
     ): VaultItemView;
 
     /**
@@ -92,6 +100,7 @@ interface VaultClientItemsInterface
      * @throws VaultItemChangedException when the item was saved since the client read it
      * @throws VaultMoveSharesItemException
      * @throws VaultDecryptionFailedException
+     * @throws TransientStorageFailure
      */
     public function patch(VaultClientCall $call, string $ownerKey, string $itemId, string $editToken, VaultItemPatch $patch, bool $allowSharedFolder = false): VaultItemView;
 
@@ -101,14 +110,20 @@ interface VaultClientItemsInterface
      *
      * @throws VaultAccessDeniedException
      * @throws VaultActionForbiddenException
+     * @throws TransientStorageFailure
      */
     public function moveToTrash(VaultClientCall $call, string $ownerKey, string $itemId): VaultItemView;
 
     /**
-     * Restores the item. Repeatable: an active item is returned without an event. A person who may not restore it gets
-     * the answer for an unknown item.
+     * Restores the item into the folder it was in. Repeatable: an active item is returned without an event. A person who
+     * may not restore it gets the answer for an unknown item.
+     *
+     * @param bool $allowSharedFolder true: that folder may have active grants (it may have got them while the item was in
+     *                                the trash), which shares the item at once
      *
      * @throws VaultAccessDeniedException
+     * @throws VaultMoveSharesItemException
+     * @throws TransientStorageFailure
      */
-    public function restore(VaultClientCall $call, string $ownerKey, string $itemId): VaultItemView;
+    public function restore(VaultClientCall $call, string $ownerKey, string $itemId, bool $allowSharedFolder = false): VaultItemView;
 }

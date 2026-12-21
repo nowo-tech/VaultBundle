@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Internal;
 
-use Nowo\VaultBundle\EventListener\VaultRequestBoundaryListener;
 use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
-use Symfony\Contracts\Service\ResetInterface;
 
 use function array_key_last;
 use function array_splice;
@@ -18,11 +16,13 @@ use function count;
  * moment, never when the event is sent.
  *
  * FrankenPHP worker mode (kernel reset off): {@see run()} always takes its origin off again, also after an exception, so
- * the stack is empty between requests. {@see VaultRequestBoundaryListener} empties it at every boundary as a second line.
+ * the stack is empty when no call runs. On purpose nothing else empties it, neither a request boundary nor
+ * `kernel.reset`: a listener may run a console command or a main request inside a call, and the rest of that call must
+ * keep its origin.
  *
  * @internal
  */
-final class VaultClientOriginStack implements ResetInterface
+final class VaultClientOriginStack
 {
     /** @var list<VaultClientOrigin> */
     private array $origins = [];
@@ -39,14 +39,13 @@ final class VaultClientOriginStack implements ResetInterface
     public function run(VaultClientOrigin $origin, callable $operation): mixed
     {
         $depth = count($this->origins);
-        // @igor-ignore - Held only while a client call runs; always removed in finally and emptied at every boundary.
+        // @igor-ignore - Held only while a client call runs; always removed in finally.
         $this->origins[] = $origin;
 
         try {
             return $operation();
         } finally {
-            // Back to the depth of before; nothing to remove when a reset() inside the call already emptied the stack.
-            // @igor-ignore - Held only while a client call runs; always removed in finally and emptied at every boundary.
+            // @igor-ignore - Held only while a client call runs; always removed in finally.
             array_splice($this->origins, $depth);
         }
     }
@@ -59,11 +58,5 @@ final class VaultClientOriginStack implements ResetInterface
         $last = array_key_last($this->origins);
 
         return $last === null ? null : $this->origins[$last];
-    }
-
-    public function reset(): void
-    {
-        // @igor-ignore - Held only while a client call runs; always removed in finally and emptied at every boundary.
-        $this->origins = [];
     }
 }

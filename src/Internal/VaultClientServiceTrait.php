@@ -98,6 +98,19 @@ trait VaultClientServiceTrait
     }
 
     /**
+     * The folder a new row goes to, locked, with its grants as they are now; null for an unknown id.
+     */
+    private function lockedFolder(string $folderId): ?VaultFolder
+    {
+        $folder = VaultRowLock::find($this->entityManager, VaultFolder::class, $folderId);
+        if ($folder instanceof VaultFolder) {
+            VaultRowLock::refreshGrants($this->entityManager, null, [$folderId]);
+        }
+
+        return $folder;
+    }
+
+    /**
      * @throws VaultActionForbiddenException when a person who can see the row may not do this
      */
     private static function mustBeAllowed(bool $allowed): void

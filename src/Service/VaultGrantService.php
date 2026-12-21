@@ -33,6 +33,8 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+use function preg_match;
+
 use const DATE_ATOM;
 
 /**
@@ -45,6 +47,9 @@ use const DATE_ATOM;
  */
 final readonly class VaultGrantService
 {
+    /** Length of the `grantee_id` column. */
+    private const MAX_GRANTEE_ID_LENGTH = 128;
+
     /**
      * Stores the grant repository, the optional logger and the 1.16.0 collaborators (all optional for BC: grantAs()
      * and revokeAs() need the access guard and the item / folder repositories).
@@ -69,7 +74,8 @@ final readonly class VaultGrantService
     /**
      * Grants (or updates) access to an item or folder on behalf of an actor (1.16.0).
      *
-     * Checks, in order: the resource exists and is active and the actor may Share it now; no self grant; the
+     * Checks, in order: the resource exists and is active and the actor may Share it now; the grantee id is 1 to 128
+     * characters of UTF-8 without control characters (2.9.0, `grantee_not_allowed`); no self grant; the
      * grantee is allowed by GRANT_LIST_QUERY (fail closed); a user grantee of a scope resource is a member of the
      * scope; a temporary grant respects `grants.temporary` (TTL range, permission cap); GRANT_POLICY_CHECK. A
      * temporary grant never replaces or upgrades a permanent one (Q-O6).
@@ -90,6 +96,11 @@ final readonly class VaultGrantService
     ): VaultGrantResult {
         $resource = $this->loadShareableResource($actor, $resourceType, $resourceId);
         $actorId  = UserIdResolver::getId($actor);
+
+        // 2.9.0: what the rules below compare must be exactly what the database will store.
+        if (!self::isStorableGrantee($granteeId)) {
+            $this->refuse(VaultGrantRefusedException::GRANTEE_NOT_ALLOWED, $actorId, $resourceType, $resourceId);
+        }
 
         if ($granteeType === GranteeType::User && $actorId !== null && $granteeId === $actorId) {
             $this->refuse(VaultGrantRefusedException::SELF_GRANT, $actorId, $resourceType, $resourceId);
@@ -336,6 +347,15 @@ final readonly class VaultGrantService
         }
 
         $this->grantRepository->save($grant);
+    }
+
+    /**
+     * Whether a database stores this grantee id as it is: not empty, UTF-8, no control character, and it fits the column.
+     */
+    private static function isStorableGrantee(string $granteeId): bool
+    {
+        // No match for text that is not UTF-8 (the `u` modifier).
+        return preg_match('/^\P{Cc}{1,' . self::MAX_GRANTEE_ID_LENGTH . '}$/Du', $granteeId) === 1;
     }
 
     /**

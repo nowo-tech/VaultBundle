@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Service;
 
 use DateTimeImmutable;
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\VaultBundle\Enum\GranteeType;
 use Nowo\VaultBundle\Enum\VaultPermission;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
@@ -14,9 +15,9 @@ use Nowo\VaultBundle\ValueObject\VaultClientCall;
 use Nowo\VaultBundle\View\VaultGrantView;
 
 /**
- * Grants on items for an API client (2.9.0): the same rules for the origin, the expected owner key and the two refusals
- * as {@see VaultClientItemsInterface}. `$ownerKey` is the owner of the **item**. Items only: a grant on a folder is
- * refused like an unknown one.
+ * Grants on items for an API client (2.9.0): the same rules for the origin, the expected owner key, the two refusals and
+ * {@see TransientStorageFailure} (nothing saved, call again) as {@see VaultClientItemsInterface}. `$ownerKey` is the
+ * owner of the **item**. Items only: a grant on a folder is refused like an unknown one.
  *
  * Implemented by the kit only; methods may be added in minor releases.
  */
@@ -39,6 +40,7 @@ interface VaultClientGrantsInterface
      * @throws VaultAccessDeniedException
      * @throws VaultActionForbiddenException
      * @throws VaultGrantRefusedException when a sharing rule refuses the grantee, the permission or the expiry
+     * @throws TransientStorageFailure
      */
     public function grantItem(
         VaultClientCall $call,
@@ -55,6 +57,7 @@ interface VaultClientGrantsInterface
      *
      * @throws VaultAccessDeniedException
      * @throws VaultActionForbiddenException
+     * @throws TransientStorageFailure
      *
      * @return bool false when somebody else revoked it meanwhile
      */

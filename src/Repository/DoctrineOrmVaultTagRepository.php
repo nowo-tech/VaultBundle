@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\VaultBundle\Entity\VaultTag;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
+use SensitiveParameter;
 use SortDirection;
 
 /**
@@ -49,7 +50,7 @@ final readonly class DoctrineOrmVaultTagRepository implements VaultTagRepository
     /**
      * Finds the creator's tag with the given name, or null.
      */
-    public function findOneByCreatorAndName(object $creator, string $name): ?VaultTag
+    public function findOneByCreatorAndName(object $creator, #[SensitiveParameter] string $name): ?VaultTag
     {
         /* @var VaultTag|null */
         return $this->em()->createQueryBuilder()
@@ -108,7 +109,7 @@ final readonly class DoctrineOrmVaultTagRepository implements VaultTagRepository
     /**
      * The scope tag with this name, or null (1.16.0).
      */
-    public function findOneByScopeAndName(string $scope, string $name): ?VaultTag
+    public function findOneByScopeAndName(string $scope, #[SensitiveParameter] string $name): ?VaultTag
     {
         /* @var VaultTag|null */
         return $this->em()->createQueryBuilder()

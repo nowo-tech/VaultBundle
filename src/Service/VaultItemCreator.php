@@ -20,6 +20,7 @@ use Nowo\VaultBundle\Security\VaultScopeAccess;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\ValueObject\VaultOwner;
 use Psr\Clock\ClockInterface;
+use SensitiveParameter;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -56,8 +57,10 @@ final readonly class VaultItemCreator
      */
     public function create(
         VaultItemType $type,
+        #[SensitiveParameter]
         string $title,
         UserInterface $creator,
+        #[SensitiveParameter]
         array $payload,
         ?VaultFolder $folder = null,
     ): VaultItem {
@@ -86,8 +89,10 @@ final readonly class VaultItemCreator
     public function createInScope(
         UserInterface $actor,
         VaultItemType $type,
+        #[SensitiveParameter]
         string $title,
         string $scope,
+        #[SensitiveParameter]
         array $payload,
         ?VaultFolder $folder = null,
     ): VaultItem {
@@ -108,7 +113,7 @@ final readonly class VaultItemCreator
         return $item;
     }
 
-    private function dispatchCreated(VaultItem $item, UserInterface $actor): void
+    private function dispatchCreated(#[SensitiveParameter] VaultItem $item,UserInterface $actor): void
     {
         $this->eventDispatcher?->dispatch(new VaultItemChangeEvent(
             UserIdResolver::getId($actor),
