@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Unit\Internal;
 
-use Nowo\VaultBundle\EventListener\VaultRequestBoundaryListener;
+use Nowo\VaultBundle\DependencyInjection\VaultExtension;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
+use Nowo\VaultBundle\Tests\Support\SodiumVaultPayloadCryptographerTestKey;
 use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Bundle\SecurityBundle\SecurityBundle;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * 2.9.0: the origin of the running client call never outlives the call (FrankenPHP worker mode, no kernel reset).
@@ -58,18 +62,14 @@ final class VaultClientOriginStackTest extends TestCase
     }
 
     #[Test]
-    public function aBoundaryInsideACallEmptiesTheStackForGood(): void
+    public function nothingButTheEndOfTheCallEmptiesTheStack(): void
     {
-        $stack    = new VaultClientOriginStack();
-        $listener = new VaultRequestBoundaryListener([$stack]);
-        $origin   = new VaultClientOrigin('desktop', 't-1', 'c-1', 'r-1');
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
+        (new VaultExtension())->load([['user_class' => 'App\\Entity\\User', 'encryption_key' => SodiumVaultPayloadCryptographerTestKey::VALID]], $container);
 
-        $stack->run($origin, static function () use ($stack, $listener): void {
-            $listener->onBoundary();
-            self::assertNull($stack->current());
-        });
-        self::assertNull($stack->current());
-        $stack->run($origin, static fn () => self::assertSame($origin, $stack->current()));
-        self::assertNull($stack->current());
+        self::assertNotInstanceOf(ResetInterface::class, new VaultClientOriginStack());
+        self::assertFalse($container->getDefinition(VaultClientOriginStack::class)->hasTag('kernel.reset'));
     }
 }
