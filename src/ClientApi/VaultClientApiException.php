@@ -46,12 +46,4 @@ final class VaultClientApiException extends RuntimeException
     {
         return new self(429, $error, ['Retry-After' => (string) max(1, $retryAfter)], $extra);
     }
-
-    /**
-     * `503`: something the answer needs did not work, and nothing was given out.
-     */
-    public static function unavailable(): self
-    {
-        return new self(503, 'unavailable');
-    }
 }

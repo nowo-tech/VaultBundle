@@ -34,6 +34,9 @@ interface VaultClientContextPolicyInterface
     /**
      * Whether this person may open personal items of that owner now, although the owner shared them. Answer no when the two
      * people no longer share an organization. It is asked in the list and on every item route.
+     *
+     * It does not say in which context: implement {@see VaultClientSharedContextPolicyInterface} (2.11.0) to get the context
+     * of the request, and the vault no longer asks this method.
      */
     public function mayOpenSharedFrom(VaultClientPrincipal $principal, string $ownerUserId): bool;
 }

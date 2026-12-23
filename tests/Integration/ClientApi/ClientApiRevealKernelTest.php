@@ -7,10 +7,12 @@ namespace Nowo\VaultBundle\Tests\Integration\ClientApi;
 use Nowo\VaultBundle\ClientApi\Model\VaultClientPrincipal;
 use Nowo\VaultBundle\Dto\VaultItemFormData;
 use Nowo\VaultBundle\Enum\VaultItemType;
+use Nowo\VaultBundle\Event\VaultClientDeniedEvent;
 use Nowo\VaultBundle\Event\VaultClientLimitReachedEvent;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultFieldRevealCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
+use Nowo\VaultBundle\Event\VaultRevealFailedEvent;
 use Nowo\VaultBundle\Exception\VaultItemLimitUnavailableException;
 use Nowo\VaultBundle\Service\VaultPersonalDataEraser;
 use Nowo\VaultBundle\Service\VaultPersonalDataExporter;
@@ -315,6 +317,79 @@ final class ClientApiRevealKernelTest extends KernelTestCase
                 }
             }
         }
+    }
+
+    /**
+     * 2.11.0: every 503 of a known person sends CLIENT_DENIED with its reason and the origin of the call; one that passed
+     * every check of a reveal also sends REVEAL_FAILED, with the channel of the client. Neither holds a value.
+     */
+    #[Test]
+    public function everyUnavailableLeavesADenialWithItsOrigin(): void
+    {
+        $denials = function (): array {
+            return array_map(static function (object $event): array {
+                assert($event instanceof VaultClientDeniedEvent);
+
+                return [$event->getError(), $event->getReason(), $event->getRoute(), $event->getChannel(), $event->getTokenId(), $event->getClientOrigin()?->contextKey, $event->getClientOrigin()?->requestId];
+            }, $this->eventsNamed(VaultEvents::CLIENT_DENIED));
+        };
+        $failures = function (): array {
+            return array_map(static function (object $event): array {
+                assert($event instanceof VaultRevealFailedEvent);
+
+                return [$event->getReason(), $event->getChannel(), $event->getPurpose(), $event->getFields(), $event->getClientOrigin()?->contextKey, $event->getClientOrigin()?->tokenId];
+            }, $this->eventsNamed(VaultEvents::REVEAL_FAILED));
+        };
+        $denied = static fn (string $reason, string $route = 'reveal'): array => ['unavailable', $reason, $route, 'desktop', 'session-alice', 'org-1', 'request-1'];
+
+        // The value does not decrypt: on the item view and on a reveal.
+        $this->bootApi();
+        $id = $this->login('alice', 'T', ['password' => 'MARKER-VALUE']);
+        $this->sql('UPDATE vault_items SET ciphertext = ? WHERE id = ?', ['broken', $id]);
+        self::assertError(503, 'unavailable', $this->api('alice', 'GET', '/items/' . $id));
+        self::assertSame([$denied(VaultClientDeniedEvent::DECRYPTION_FAILED, 'item')], $denials());
+        self::assertSame([], $failures(), 'the item view opens no value');
+        $this->events = [];
+        self::assertError(503, 'unavailable', $this->reveal('alice', $id, purpose: 'copy'));
+        self::assertSame([$denied(VaultClientDeniedEvent::DECRYPTION_FAILED)], $denials());
+        self::assertSame([[VaultRevealFailedEvent::REASON_DECRYPTION_FAILED, 'desktop', 'copy', ['password'], 'org-1', 'session-alice']], $failures());
+        $failed = $this->eventsNamed(VaultEvents::REVEAL_FAILED)[0];
+        assert($failed instanceof VaultRevealFailedEvent);
+        self::assertSame([$this->id('alice'), $id, VaultItemType::Login, $this->own('alice'), $this->clock()->now()->getTimestamp()], [$failed->getUserId(), $failed->getItemId(), $failed->getItemType(), $failed->getOwnerKey(), $failed->getOccurredAt()->getTimestamp()]);
+        self::assertSame([$id], array_map(static fn (object $event): ?string => $event instanceof VaultClientDeniedEvent ? $event->getTargetId() : null, $this->eventsNamed(VaultEvents::CLIENT_DENIED)));
+
+        // The audit fails: no value, and a listener of the failure that throws changes nothing.
+        $this->bootApi();
+        $id = $this->login('alice', 'T');
+        $this->dispatcher()->addListener(VaultEvents::ITEM_REVEALED, static function (): never { throw new RuntimeException('audit'); });
+        // After the listener that records the events.
+        $this->dispatcher()->addListener(VaultEvents::REVEAL_FAILED, static function (): never { throw new RuntimeException('listener'); }, -2000);
+        self::assertError(503, 'unavailable', $this->reveal('alice', $id, 'details'));
+        self::assertSame([$denied(VaultClientDeniedEvent::AUDIT_FAILED)], $denials());
+        self::assertSame(VaultRevealFailedEvent::REASON_AUDIT_FAILED, $failures()[0][0] ?? null);
+
+        // The item limit cannot be counted.
+        $this->bootApi();
+        $id         = $this->login('alice', 'T');
+        $connection = self::hostManager($this->container)->getConnection();
+        $connection->executeStatement('ALTER TABLE vault_client_item_uses RENAME TO away');
+        try {
+            self::assertError(503, 'unavailable', $this->reveal('alice', $id));
+        } finally {
+            $connection->executeStatement('ALTER TABLE away RENAME TO vault_client_item_uses');
+        }
+        self::assertSame([$denied(VaultClientDeniedEvent::LIMIT_UNAVAILABLE)], $denials());
+        self::assertSame([[VaultRevealFailedEvent::REASON_LIMIT_UNAVAILABLE, 'desktop', 'reveal', ['password'], 'org-1', 'session-alice']], $failures());
+
+        // The application's proof storage fails: before the item is read, so no target and no failed reveal.
+        $this->events           = [];
+        $this->host->checksFail = true;
+        self::assertError(503, 'unavailable', $this->reveal('alice', $id));
+        self::assertSame([$denied(VaultClientDeniedEvent::CHECK_UNAVAILABLE)], $denials());
+        self::assertSame([], $failures());
+        $check = $this->eventsNamed(VaultEvents::CLIENT_DENIED)[0];
+        assert($check instanceof VaultClientDeniedEvent);
+        self::assertNull($check->getTargetId());
     }
 
     #[Test]

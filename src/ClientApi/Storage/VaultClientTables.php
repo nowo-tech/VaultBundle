@@ -24,7 +24,8 @@ use const DATE_ATOM;
  * The two tables of the client API's exact limits (2.10.0), which exist only when the API is on:
  *
  * - `<prefix>_client_limit_locks`: one row per person, locked while a request is counted;
- * - `<prefix>_client_item_uses`: one row per person, kind and item, with the time of the last use.
+ * - `<prefix>_client_item_uses`: one row per person, kind and item, with the time of the last use; since 2.11.0 also one row
+ *   per request of the client budget (kind {@see self::KIND_SECRET_ACCESS}, a random key, the time), when that budget is on.
  *
  * A person is a SHA-256 of the user id, so a database collation can never mix two people. Both tables hold no value, no
  * title and no token. The schema tool and the migrations see them through {@see postGenerateSchema()}. Stateless.
@@ -35,6 +36,9 @@ final readonly class VaultClientTables
 {
     /** Rows older than this are of no use to any limit. */
     public const KEEP_SECONDS = 86400;
+
+    /** 2.11.0: the kind of the rows of the client budget of requests that open values (`client_api.secret_access_rate_limit`). */
+    public const KIND_SECRET_ACCESS = 'secret_access';
 
     public string $locks;
 
@@ -94,7 +98,8 @@ final readonly class VaultClientTables
         }
 
         return array_map(static fn (array $row): array => [
-            'item_id' => (string) $row['item_id'],
+            // 2.11.0: a row of the client budget has a random key and no item.
+            'item_id' => (string) $row['kind'] === self::KIND_SECRET_ACCESS ? '' : (string) $row['item_id'],
             'kind'    => (string) $row['kind'],
             'used_at' => gmdate(DATE_ATOM, (int) $row['used_at']),
         ], $connection->fetchAllAssociative('SELECT item_id, kind, used_at FROM ' . $this->uses . ' WHERE person_key = ? ORDER BY used_at, item_id', [self::personKey($userId)]));

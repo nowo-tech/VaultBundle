@@ -84,6 +84,46 @@ final class ClientApiLimitDatabaseTest extends KernelTestCase
     }
 
     /**
+     * 2.11.0: the client budget of requests that open values, in the same count. Two people at once, eight requests each
+     * for different items, a budget of five: exactly five pass for each, and neither waits for the other's budget.
+     */
+    #[Test]
+    public function ofEightParallelRequestsOfTwoPeopleExactlyFiveEachPassTheBudget(): void
+    {
+        $processes = [];
+        foreach (['carol', 'dan'] as $person) {
+            foreach (range(1, 8) as $i) {
+                $process = proc_open([PHP_BINARY, __DIR__ . '/../../Support/concurrent-item-uses.php'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+                self::assertTrue(is_resource($process));
+                $processes[] = [$process, $pipes, json_encode(['url' => $this->url, 'user' => $person, 'item' => 'item-' . $i, 'budget' => 5], JSON_THROW_ON_ERROR), $person];
+            }
+        }
+        foreach ($processes as [, $pipes]) {
+            self::assertSame("READY\n", fgets($pipes[1]));
+        }
+        foreach ($processes as [, $pipes, $input]) {
+            fwrite($pipes[0], $input);
+            fclose($pipes[0]);
+        }
+        $answers = [];
+        foreach ($processes as [$process, $pipes, , $person]) {
+            $answers[$person][] = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($process);
+        }
+        $connection = self::hostManager($this->container)->getConnection();
+        foreach (['carol', 'dan'] as $person) {
+            $counts = array_count_values($answers[$person]);
+            ksort($counts);
+            self::assertSame(['counted' => 5, 'throttled' => 3], $counts, $person);
+            $key = VaultClientTables::personKey($person);
+            self::assertSame(5, (int) $connection->fetchOne('SELECT COUNT(*) FROM vault_client_item_uses WHERE person_key = ? AND kind = ?', [$key, 'read']), $person);
+            self::assertSame(5, (int) $connection->fetchOne('SELECT COUNT(*) FROM vault_client_item_uses WHERE person_key = ? AND kind = ?', [$key, VaultClientTables::KIND_SECRET_ACCESS]), $person);
+        }
+    }
+
+    /**
      * A request that waited for the lock counts what the other one saved, not what it saw before it waited.
      */
     #[Test]

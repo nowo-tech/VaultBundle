@@ -28,9 +28,10 @@ final class ClientApiConfigurationTest extends TestCase
     public function everythingIsOffByDefault(): void
     {
         self::assertSame([
-            'principal_resolver'   => null, 'context_policy' => null, 'context_header' => 'X-Vault-Context', 'token_revoker' => null, 'recent_check' => null,
-            'recent_check_max_age' => 600, 'reveal' => false, 'item_limits' => ['read' => ['hour' => 20, 'day' => 60]],
-            'budgets'              => ['invalid_token' => 60, 'token' => 120, 'cache_pool' => 'cache.app'],
+            'principal_resolver'       => null, 'context_policy' => null, 'context_header' => 'X-Vault-Context', 'token_revoker' => null, 'recent_check' => null,
+            'recent_check_max_age'     => 600, 'reveal' => false, 'item_limits' => ['read' => ['hour' => 20, 'day' => 60]],
+            'secret_access_rate_limit' => ['enabled' => false, 'max_requests' => 60, 'window_seconds' => 60],
+            'budgets'                  => ['invalid_token' => 60, 'token' => 120, 'cache_pool' => 'cache.app'],
         ], $this->process([]));
     }
 
@@ -50,6 +51,9 @@ final class ClientApiConfigurationTest extends TestCase
         yield 'reserved header' => [$on + ['context_header' => 'authorization'], 'context_header'];
         yield 'bad header' => [$on + ['context_header' => 'X Org'], 'context_header'];
         yield 'a later switch' => [$on + ['writes' => true], 'writes'];
+        yield 'client budget alone' => [['secret_access_rate_limit' => ['enabled' => true]], 'principal_resolver'];
+        yield 'client budget empty' => [$on + ['secret_access_rate_limit' => ['enabled' => true, 'max_requests' => 0]], 'max_requests'];
+        yield 'client budget window too long' => [$on + ['secret_access_rate_limit' => ['enabled' => true, 'window_seconds' => 3601]], 'window_seconds'];
     }
 
     /**

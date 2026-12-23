@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Unit\Service;
 
+use DateTimeImmutable;
 use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Event\VaultBrowserExtensionAuthEvent;
@@ -14,9 +15,11 @@ use Nowo\VaultBundle\Event\VaultGrantChangeEvent;
 use Nowo\VaultBundle\Event\VaultGrantPolicyCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemChangeEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
+use Nowo\VaultBundle\Event\VaultRevealFailedEvent;
 use Nowo\VaultBundle\Event\VaultRevealThrottledEvent;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
 use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
+use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Nowo\VaultBundle\Security\VaultPayloadCryptographerInterface;
 use Nowo\VaultBundle\Security\VaultRevealRateLimiter;
 use Nowo\VaultBundle\Security\VaultSecretAccessRateLimiter;
@@ -24,6 +27,7 @@ use Nowo\VaultBundle\Service\VaultFieldRevealer;
 use Nowo\VaultBundle\Support\VaultRevealedValue;
 use Nowo\VaultBundle\Tests\Stub\TestUser;
 use Nowo\VaultBundle\Tests\Support\RecordingLogger;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use RuntimeException;
@@ -32,6 +36,10 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Finder\Finder;
 use Symfony\Contracts\EventDispatcher\Event;
 
+use function array_filter;
+use function array_map;
+use function array_values;
+use function assert;
 use function base64_encode;
 use function bin2hex;
 use function json_encode;
@@ -56,7 +64,7 @@ final class VaultFieldRevealerTest extends TestCase
         $this->marker     = 'MARK' . bin2hex(random_bytes(16));
         $this->dispatcher = new EventDispatcher();
         $this->logger     = new RecordingLogger();
-        foreach ([VaultEvents::ITEM_REVEALED, VaultEvents::ITEM_COPIED, VaultEvents::ITEM_ATTACHMENT_DOWNLOADED, VaultEvents::ITEM_FIELD_REVEAL_CHECK, VaultEvents::REVEAL_THROTTLED] as $name) {
+        foreach ([VaultEvents::ITEM_REVEALED, VaultEvents::ITEM_COPIED, VaultEvents::ITEM_ATTACHMENT_DOWNLOADED, VaultEvents::ITEM_FIELD_REVEAL_CHECK, VaultEvents::REVEAL_THROTTLED, VaultEvents::REVEAL_FAILED] as $name) {
             $this->dispatcher->addListener($name, function (Event $event): void {
                 $this->events[] = $event;
             }, -100);
@@ -120,6 +128,62 @@ final class VaultFieldRevealerTest extends TestCase
             self::assertSame('Vault item could not be decrypted.', $exception->getMessage());
             self::assertNull($exception->getPrevious());
         }
+
+        // 2.11.0: REVEAL_FAILED on the web, without a client origin and without a value or the message.
+        $failed = array_values(array_filter($this->events, static fn (Event $event): bool => $event instanceof VaultRevealFailedEvent));
+        self::assertCount(1, $failed);
+        $event = $failed[0];
+        assert($event instanceof VaultRevealFailedEvent);
+        self::assertSame(['1', $login->getId(), VaultItemType::Login, ['password'], 'web', 'reveal', 'user:1', VaultRevealFailedEvent::REASON_DECRYPTION_FAILED, null], [
+            $event->getUserId(), $event->getItemId(), $event->getItemType(), $event->getFields(), $event->getChannel(), $event->getPurpose(), $event->getOwnerKey(), $event->getReason(), $event->getClientOrigin(),
+        ]);
+        self::assertStringNotContainsString($this->marker, serialize($event));
+        self::assertInstanceOf(DateTimeImmutable::class, $event->getOccurredAt());
+
+        // The attachment and the details fail the same way.
+        $this->events = [];
+        foreach ([
+            fn (): mixed => (new VaultFieldRevealer($crypto, $this->dispatcher))->revealDetails($user, $login, 'copy'),
+            fn (): mixed => (new VaultFieldRevealer($crypto, $this->dispatcher))->attachment($user, new VaultItem(VaultItemType::Passport, 'P', $user, 'c')),
+        ] as $call) {
+            try {
+                $call();
+                self::fail('Decryption failure expected');
+            } catch (VaultDecryptionFailedException) {
+            }
+        }
+        $failed = array_values(array_filter($this->events, static fn (Event $event): bool => $event instanceof VaultRevealFailedEvent));
+        self::assertSame([['copy', 'web'], ['attachment', 'web']], array_map(static fn (Event $event): array => $event instanceof VaultRevealFailedEvent ? [$event->getPurpose(), $event->getChannel()] : [], $failed));
+    }
+
+    /**
+     * 2.11.0, `client_api.secret_access_rate_limit`: only a client call that the item limit counts skips the web budget.
+     */
+    public function testAClientCallWithABudgetOfItsOwnSkipsTheWebBudget(): void
+    {
+        $user    = new TestUser('1');
+        $login   = new VaultItem(VaultItemType::Login, 'Mail', $user, 'c');
+        $origins = new VaultClientOriginStack();
+        $origin  = new VaultClientOrigin('desktop', 'session-1', 'org-1', 'request-1');
+        $counted = 0;
+        $count   = static function () use (&$counted): void {
+            ++$counted;
+        };
+        $limiter  = new VaultSecretAccessRateLimiter(new ArrayAdapter(), 1, 60, true);
+        $revealer = new VaultFieldRevealer($this->crypto(), $this->dispatcher, null, $limiter, null, $this->logger, origins: $origins, clientSecretAccessLimit: true);
+
+        for ($i = 0; $i < 3; ++$i) {
+            $origins->run($origin, static fn (): VaultRevealedValue => $revealer->reveal($user, $login, 'password', beforeDecrypt: $count));
+        }
+        self::assertSame(3, $counted);
+        // The web, and a client call nobody counts, spend the web budget.
+        $revealer->reveal($user, $login, 'password');
+        $this->assertRefused(VaultRevealRefusedException::THROTTLED, static fn (): mixed => $origins->run($origin, static fn (): VaultRevealedValue => $revealer->reveal($user, $login, 'password')));
+
+        // Off (the default): every call spends the web budget.
+        $shared = new VaultFieldRevealer($this->crypto(), $this->dispatcher, null, new VaultSecretAccessRateLimiter(new ArrayAdapter(), 1, 60, true), origins: $origins);
+        $origins->run($origin, static fn (): VaultRevealedValue => $shared->reveal($user, $login, 'password', beforeDecrypt: $count));
+        $this->assertRefused(VaultRevealRefusedException::THROTTLED, static fn (): mixed => $origins->run($origin, static fn (): VaultRevealedValue => $shared->revealDetails($user, $login, 'reveal', $count)->values()));
     }
 
     public function testVetoThrottleAndAuditFailure(): void

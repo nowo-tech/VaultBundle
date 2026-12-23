@@ -13,9 +13,11 @@ use Nowo\VaultBundle\Event\VaultAccessAction;
 use Nowo\VaultBundle\Event\VaultEvents;
 use Nowo\VaultBundle\Event\VaultFieldRevealCheckEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
+use Nowo\VaultBundle\Event\VaultRevealFailedEvent;
 use Nowo\VaultBundle\Event\VaultRevealThrottledEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
+use Nowo\VaultBundle\Exception\VaultItemLimitUnavailableException;
 use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
 use Nowo\VaultBundle\Internal\HiddenInput;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
@@ -25,6 +27,7 @@ use Nowo\VaultBundle\Security\VaultSecretAccessRateLimiter;
 use Nowo\VaultBundle\Support\UserIdResolver;
 use Nowo\VaultBundle\Support\VaultRevealedValue;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
+use Nowo\VaultBundle\ValueObject\VaultClientOrigin;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -49,6 +52,9 @@ use function is_string;
  * (ITEM_REVEALED, ITEM_COPIED or ITEM_ATTACHMENT_DOWNLOADED) is dispatched **before** the value is returned: a
  * listener that throws refuses the reveal (no audit, no reveal). Nothing it logs, dispatches or throws holds a value.
  *
+ * A request that passed the checks and then fails (the value does not decrypt, the audit fails, the client item limit
+ * cannot be counted) dispatches REVEAL_FAILED with the channel and the client origin (2.11.0).
+ *
  * It refuses users the vault does not accept (1.17.0), but it does **not** check ownership or grants of its own: every
  * caller must first check {@see VaultAccessGuard::canAccessItem()} with {@see VaultAccessAction::View} for that user and
  * item, as the bundle's reveal route, copy and browser extension do (LQ-V-P2-I5).
@@ -57,6 +63,9 @@ final readonly class VaultFieldRevealer
 {
     /**
      * @param array<string, list<string>>|null $revealableFields `reveal.revealable_fields` (item type => payload keys); null = the secret fields of each type
+     * @param bool $clientSecretAccessLimit 2.11.0, `client_api.secret_access_rate_limit.enabled`: a client call that the client
+     *                                      item limit counts (it has a `$beforeDecrypt`) does not spend the web budget of
+     *                                      `security.secret_access_rate_limit`; the item limit counts it in its own budget
      */
     public function __construct(
         private VaultPayloadCryptographerInterface $cryptographer,
@@ -68,6 +77,7 @@ final readonly class VaultFieldRevealer
         private ?array $revealableFields = null,
         private ?VaultUserReferenceResolverInterface $users = null,
         private ?VaultClientOriginStack $origins = null,
+        private bool $clientSecretAccessLimit = false,
     ) {
     }
 
@@ -97,11 +107,9 @@ final readonly class VaultFieldRevealer
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        $this->authorise($user, $item, [$field], $field, $purpose);
-        if ($beforeDecrypt instanceof Closure) {
-            $beforeDecrypt();
-        }
-        $value = self::fieldValue($this->decrypt($item), $field);
+        $this->authorise($user, $item, [$field], $field, $purpose, $beforeDecrypt instanceof Closure);
+        $this->beforeDecrypt($user, $item, [$field], $purpose, $beforeDecrypt);
+        $value = self::fieldValue($this->decrypt($user, $item, [$field], $purpose), $field);
         $this->audit($user, $item, [$field], $purpose, self::eventOf($purpose));
 
         return new VaultRevealedValue($value);
@@ -125,11 +133,9 @@ final readonly class VaultFieldRevealer
     {
         $purpose = $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultItemRevealedEvent::PURPOSE_COPY : VaultItemRevealedEvent::PURPOSE_REVEAL;
         $type    = $item->getItemType();
-        $fields  = $this->authorise($user, $item, array_values(array_diff(VaultItemFormData::payloadFields($type), VaultItemFormData::secretPayloadFields($type))), 'details', $purpose);
-        if ($beforeDecrypt instanceof Closure) {
-            $beforeDecrypt();
-        }
-        $payload = $this->decrypt($item);
+        $fields  = $this->authorise($user, $item, array_values(array_diff(VaultItemFormData::payloadFields($type), VaultItemFormData::secretPayloadFields($type))), 'details', $purpose, $beforeDecrypt instanceof Closure);
+        $this->beforeDecrypt($user, $item, $fields, $purpose, $beforeDecrypt);
+        $payload = $this->decrypt($user, $item, $fields, $purpose);
         $values  = [];
         foreach ($fields as $field) {
             $value = self::fieldValue($payload, $field);
@@ -172,8 +178,8 @@ final readonly class VaultFieldRevealer
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        $this->authorise($user, $item, ['attachment'], 'attachment', VaultItemRevealedEvent::PURPOSE_ATTACHMENT);
-        $payload = $this->decrypt($item);
+        $this->authorise($user, $item, ['attachment'], 'attachment', VaultItemRevealedEvent::PURPOSE_ATTACHMENT, false);
+        $payload = $this->decrypt($user, $item, ['attachment'], VaultItemRevealedEvent::PURPOSE_ATTACHMENT);
         $encoded = $payload['attachmentContent'] ?? null;
         $content = is_string($encoded) && $encoded !== '' ? base64_decode($encoded, true) : false;
         if ($content === false || $content === '') {
@@ -192,10 +198,11 @@ final readonly class VaultFieldRevealer
      *
      * @param list<string> $fields
      * @param string $limited the name the per-field limit counts under
+     * @param bool $clientCounted whether the client item limit counts this request ({@see self::reveal()} `$beforeDecrypt`)
      *
      * @return non-empty-list<string> the fields without a veto
      */
-    private function authorise(UserInterface $user, VaultItem $item, array $fields, string $limited, string $purpose): array
+    private function authorise(UserInterface $user, VaultItem $item, array $fields, string $limited, string $purpose, bool $clientCounted): array
     {
         // 1.17.0 (LQ-V-L1): a user the vault does not accept never gets a decrypted value, whoever calls the service.
         if ($this->users instanceof VaultUserReferenceResolverInterface && !$this->users->isAccepted($user)) {
@@ -214,7 +221,10 @@ final readonly class VaultFieldRevealer
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        if ($this->secretAccessRateLimiter instanceof VaultSecretAccessRateLimiter && !$this->secretAccessRateLimiter->consume($user)) {
+        // 2.11.0: a client call with a budget of its own; anything else (web, extension, a client call nobody counts) spends
+        // the web budget.
+        $ownBudget = $this->clientSecretAccessLimit && $clientCounted && $this->origins?->current() instanceof VaultClientOrigin;
+        if (!$ownBudget && $this->secretAccessRateLimiter instanceof VaultSecretAccessRateLimiter && !$this->secretAccessRateLimiter->consume($user)) {
             $this->throttled($user, $item, VaultRevealThrottledEvent::WINDOW_SECRET_ACCESS, $this->secretAccessRateLimiter->getWindowSeconds());
         }
 
@@ -242,15 +252,71 @@ final readonly class VaultFieldRevealer
     }
 
     /**
+     * Runs the client item limit (2.10.0); when it cannot count, REVEAL_FAILED says so before the refusal leaves.
+     *
+     * @param list<string> $fields
+     * @param Closure(): void|null $beforeDecrypt
+     */
+    private function beforeDecrypt(UserInterface $user, VaultItem $item, array $fields, string $purpose, ?Closure $beforeDecrypt): void
+    {
+        if (!$beforeDecrypt instanceof Closure) {
+            return;
+        }
+
+        try {
+            $beforeDecrypt();
+        } catch (VaultItemLimitUnavailableException $exception) {
+            $this->failed($user, $item, $fields, $purpose, VaultRevealFailedEvent::REASON_LIMIT_UNAVAILABLE);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param list<string> $fields
+     *
      * @return array<string, mixed>
      */
-    private function decrypt(VaultItem $item): array
+    private function decrypt(UserInterface $user, VaultItem $item, array $fields, string $purpose): array
     {
         try {
             return $this->cryptographer->decrypt($item->getCiphertext());
         } catch (Throwable) {
+            $this->failed($user, $item, $fields, $purpose, VaultRevealFailedEvent::REASON_DECRYPTION_FAILED);
+
             // Generic and without the previous exception: nothing about the key or the payload leaves this method.
             throw new VaultDecryptionFailedException();
+        }
+    }
+
+    /**
+     * REVEAL_FAILED (2.11.0): ids, names and the origin of the call. The refusal is decided, so a listener that throws
+     * changes nothing.
+     *
+     * @param list<string> $fields
+     */
+    private function failed(UserInterface $user, VaultItem $item, array $fields, string $purpose, string $reason): void
+    {
+        try {
+            $this->eventDispatcher->dispatch(new VaultRevealFailedEvent(
+                UserIdResolver::getId($user),
+                $item->getId(),
+                $item->getItemType(),
+                $fields,
+                $this->channel(),
+                $purpose,
+                $item->getOwner()->key(),
+                $this->clock?->now() ?? new DateTimeImmutable(),
+                $reason,
+                $this->origins?->current(),
+            ), VaultEvents::REVEAL_FAILED);
+        } catch (Throwable $exception) {
+            $this->logger()->error('A listener of a failed vault reveal failed.', [
+                'bundle'    => 'nowo_vault',
+                'action'    => 'reveal_failed',
+                'reason'    => $reason,
+                'exception' => $exception::class,
+            ]);
         }
     }
 
@@ -284,6 +350,7 @@ final readonly class VaultFieldRevealer
                 'item_id'   => $item->getId(),
                 'exception' => $exception::class,
             ]);
+            $this->failed($user, $item, $fields, $purpose, VaultRevealFailedEvent::REASON_AUDIT_FAILED);
 
             throw new VaultRevealRefusedException(VaultRevealRefusedException::AUDIT_FAILED);
         }

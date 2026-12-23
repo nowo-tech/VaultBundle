@@ -211,6 +211,11 @@ connection:
 The erasure of a person deletes the lock row first, so it waits for a request that is counting and then deletes what that
 request saved too.
 
+With `client_api.secret_access_rate_limit` on (2.11.0) the budget of client requests is counted in the same transaction,
+under the same lock: the read after the `UPDATE` sees the person's item uses and budget rows together, nothing is
+written when either is full, and the inserts follow. No shared or locking read comes before them, so the MySQL and MariaDB
+gap locks of two people never meet. Requests of different people do not wait for each other.
+
 The limit holds at every isolation level. Keep the default one: with `SERIALIZABLE` on MariaDB, or `REPEATABLE READ` or
 `SERIALIZABLE` as the session default on PostgreSQL, most parallel reveals of **one** person fail with 503.
 
@@ -225,8 +230,8 @@ The server has then already dropped your transaction: check `isTransactionActive
 
 A transaction that is already open, a lock timeout or any other storage error refuses the reveal (503). Do not call
 `VaultClientItemsInterface::reveal()` inside a transaction: with the API on it throws
-`VaultItemLimitUnavailableException`. The budgets of requests a minute are best effort in the cache, like the other
-budgets of the vault.
+`VaultItemLimitUnavailableException`. The budgets of requests a minute (`client_api.budgets`) are best effort in the
+cache, like the other budgets of the vault; `client_api.secret_access_rate_limit` is exact.
 
 ## Tests and CI
 

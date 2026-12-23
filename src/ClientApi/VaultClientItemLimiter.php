@@ -12,8 +12,10 @@ use LogicException;
 use Nowo\VaultBundle\ClientApi\Storage\VaultClientTables;
 use Nowo\VaultBundle\Event\VaultClientLimitReachedEvent;
 use Nowo\VaultBundle\Event\VaultEvents;
+use Nowo\VaultBundle\Event\VaultRevealThrottledEvent;
 use Nowo\VaultBundle\Exception\VaultItemLimitReachedException;
 use Nowo\VaultBundle\Exception\VaultItemLimitUnavailableException;
+use Nowo\VaultBundle\Exception\VaultRevealRefusedException;
 use Nowo\VaultBundle\Internal\VaultClientOriginStack;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -22,12 +24,16 @@ use Throwable;
 
 use function array_filter;
 use function array_values;
+use function bin2hex;
 use function count;
 use function max;
+use function random_bytes;
 use function sort;
 
 /**
- * The exact limit on different items a person opens through API clients (2.10.0), over all devices and sessions.
+ * The exact limit on different items a person opens through API clients (2.10.0), over all devices and sessions, and
+ * (2.11.0, `client_api.secret_access_rate_limit`) the budget of client requests that open values, apart from the web one:
+ * every request counts there, the same item again too. Both are counted together: a refused request counts in neither.
  *
  * It counts in its own short transaction on the vault's connection, committed before anything is decrypted, so work that
  * fails afterwards still counts:
@@ -47,10 +53,18 @@ final readonly class VaultClientItemLimiter
 {
     public const KIND_READ = 'read';
 
+    /**
+     * 2.11.0: one row per client request that opened values, under a random key, kept for the budget's window. Not a
+     * kind of item limit: {@see self::take()} counts it with every kind.
+     */
+    public const KIND_SECRET_ACCESS = VaultClientTables::KIND_SECRET_ACCESS;
+
     private const WINDOWS = ['hour' => 3600, 'day' => VaultClientTables::KEEP_SECONDS];
 
     /**
      * @param array<string, array{hour: int, day: int}> $limits kind => different items per window
+     * @param array{max_requests: int, window_seconds: int}|null $secretAccess 2.11.0: the client budget of requests that
+     *                                                                         open values; null: none (the web budget counts them)
      */
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -60,6 +74,7 @@ final readonly class VaultClientItemLimiter
         private ?VaultClientOriginStack $origins = null,
         private ?ClockInterface $clock = null,
         private ?LoggerInterface $logger = null,
+        private ?array $secretAccess = null,
     ) {
     }
 
@@ -67,6 +82,7 @@ final readonly class VaultClientItemLimiter
      * Counts the item for the person, once per window however often it is opened.
      *
      * @throws VaultItemLimitReachedException when the item would be one too many; nothing was counted
+     * @throws VaultRevealRefusedException `THROTTLED` (2.11.0) when the client budget of the window is spent; nothing was counted
      * @throws VaultItemLimitUnavailableException when it could not be counted
      */
     public function take(string $userId, string $itemId, string $kind = self::KIND_READ): void
@@ -82,7 +98,10 @@ final readonly class VaultClientItemLimiter
             return;
         }
 
-        [$window, $retryAfter] = $refusal;
+        [$limit, $window, $retryAfter] = $refusal;
+        if ($limit === self::KIND_SECRET_ACCESS) {
+            $this->throttled($userId, $itemId, $retryAfter);
+        }
         $this->logger?->warning('Vault item limit reached.', ['bundle' => 'nowo_vault', 'action' => 'client_item_limit', 'user_id' => $userId, 'kind' => $kind, 'window' => $window]);
         try {
             $this->eventDispatcher?->dispatch(
@@ -98,7 +117,25 @@ final readonly class VaultClientItemLimiter
     }
 
     /**
-     * @return array{0: string, 1: int}|null the full window and the seconds to wait, or null when the item was counted
+     * The client budget is spent: REVEAL_THROTTLED, as the vault's other budgets.
+     */
+    private function throttled(string $userId, string $itemId, int $retryAfter): never
+    {
+        $window = VaultRevealThrottledEvent::WINDOW_CLIENT_SECRET_ACCESS;
+        $this->logger?->warning('Vault reveal throttled.', ['bundle' => 'nowo_vault', 'action' => 'reveal_throttled', 'user_id' => $userId, 'item_id' => $itemId, 'window' => $window]);
+        try {
+            $this->eventDispatcher?->dispatch(new VaultRevealThrottledEvent($userId, $itemId, $window, $this->origins?->current()), VaultEvents::REVEAL_THROTTLED);
+        } catch (Throwable $exception) {
+            // The refusal stands, whatever the listener does.
+            $this->logger?->error('A listener of a throttled vault reveal failed.', ['bundle' => 'nowo_vault', 'action' => 'reveal_throttled', 'exception' => $exception::class]);
+        }
+
+        throw new VaultRevealRefusedException(VaultRevealRefusedException::THROTTLED, $window, $retryAfter);
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: int}|null what is full (the kind, or {@see self::KIND_SECRET_ACCESS}), the window
+     *                                                  and the seconds to wait; null when the request was counted
      */
     private function count(string $userId, string $itemId, string $kind): ?array
     {
@@ -129,7 +166,7 @@ final readonly class VaultClientItemLimiter
     }
 
     /**
-     * @return array{0: string, 1: int}|null
+     * @return array{0: string, 1: string, 2: int}|null
      */
     private function countLocked(Connection $connection, string $person, string $itemId, string $kind): ?array
     {
@@ -138,10 +175,16 @@ final readonly class VaultClientItemLimiter
         }
 
         // The time after the wait, not before it.
-        $now  = ($this->clock?->now() ?? new DateTimeImmutable())->getTimestamp();
-        $used = [];
-        foreach ($connection->fetchAllAssociative('SELECT item_id, used_at FROM ' . $this->tables->uses . ' WHERE person_key = ? AND kind = ?', [$person, $kind]) as $row) {
-            $used[(string) $row['item_id']] = (int) $row['used_at'];
+        $now     = ($this->clock?->now() ?? new DateTimeImmutable())->getTimestamp();
+        $used    = [];
+        $secrets = [];
+        // A plain read under the lock: no shared or locking read before the inserts below (MySQL, MariaDB).
+        foreach ($connection->fetchAllAssociative('SELECT kind, item_id, used_at FROM ' . $this->tables->uses . ' WHERE person_key = ? AND kind IN (?, ?)', [$person, $kind, self::KIND_SECRET_ACCESS]) as $row) {
+            if ((string) $row['kind'] === self::KIND_SECRET_ACCESS) {
+                $secrets[(string) $row['item_id']] = (int) $row['used_at'];
+            } else {
+                $used[(string) $row['item_id']] = (int) $row['used_at'];
+            }
         }
         $before = $used[$itemId] ?? null;
         unset($used[$itemId]);
@@ -149,12 +192,19 @@ final readonly class VaultClientItemLimiter
         $refusal = null;
         foreach (self::WINDOWS as $window => $seconds) {
             $wait = self::wait($used, $this->limits[$kind][$window], $seconds, $now);
-            if ($wait > ($refusal[1] ?? 0)) {
-                $refusal = [$window, $wait];
+            if ($wait > ($refusal[2] ?? 0)) {
+                $refusal = [$kind, $window, $wait];
             }
         }
         if ($refusal !== null) {
             return $refusal;
+        }
+        $budget = $this->secretAccess;
+        if ($budget !== null) {
+            $wait = self::wait($secrets, $budget['max_requests'], $budget['window_seconds'], $now);
+            if ($wait > 0) {
+                return [self::KIND_SECRET_ACCESS, VaultRevealThrottledEvent::WINDOW_CLIENT_SECRET_ACCESS, $wait];
+            }
         }
 
         if ($before === null) {
@@ -162,7 +212,14 @@ final readonly class VaultClientItemLimiter
         } else {
             $connection->update($this->tables->uses, ['used_at' => max($before, $now)], ['person_key' => $person, 'kind' => $kind, 'item_id' => $itemId]);
         }
-        $connection->executeStatement('DELETE FROM ' . $this->tables->uses . ' WHERE person_key = ? AND used_at <= ?', [$person, $now - VaultClientTables::KEEP_SECONDS]);
+        if ($budget !== null) {
+            // A random key: the row says when, not what.
+            $connection->insert($this->tables->uses, ['person_key' => $person, 'kind' => self::KIND_SECRET_ACCESS, 'item_id' => bin2hex(random_bytes(16)), 'used_at' => $now]);
+        }
+        $connection->executeStatement(
+            'DELETE FROM ' . $this->tables->uses . ' WHERE person_key = ? AND (used_at <= ? OR (kind = ? AND used_at <= ?))',
+            [$person, $now - VaultClientTables::KEEP_SECONDS, self::KIND_SECRET_ACCESS, $now - ($budget['window_seconds'] ?? 0)],
+        );
 
         return null;
     }

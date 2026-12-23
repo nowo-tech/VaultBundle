@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
 - [To 2.9.0](#to-290)
 - [To 2.8.0](#to-280)
@@ -108,6 +109,32 @@
 - [To 1.4.0](#to-140)
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
+
+## To 2.11.0
+
+From **2.10.x**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
+
+No configuration change and no migration. Everything new is opt-in.
+
+**Colleagues in the context of the request.** To answer about shared items with the context the client named, let the
+service of `client_api.context_policy` implement `VaultClientSharedContextPolicyInterface` and its
+`mayOpenSharedFromInContext($principal, $ownerUserId, $contextKey)`. The vault then never calls `mayOpenSharedFrom()`;
+keep it, returning `false`. A policy that only implements `VaultClientContextPolicyInterface` is asked as before.
+
+**A budget of their own for clients.** With `client_api.secret_access_rate_limit.enabled: true`, requests of clients that
+open values count in a budget per person (`max_requests` in `window_seconds`, 60 a minute by default) and no longer in
+`security.secret_access_rate_limit`. Each counted request adds a row of kind `secret_access` to
+`{table_prefix}_client_item_uses` (no item, a random key), deleted once it is out of the window, and covered by the
+personal-data export and erasure. The table exists since 2.10.0: no migration. `reveal.rate_limit` still counts client
+reveals. Your own calls of `VaultClientItemsInterface::reveal()` are client calls and count there too.
+
+**More events on failures.** `CLIENT_DENIED` now also comes with every `503 unavailable` of a known person (error
+`unavailable`). If a listener of yours treats every `CLIENT_DENIED` as a refused access, look at `getError()`. A new event,
+`REVEAL_FAILED`, is sent when a reveal passed every check and then failed, on the web too.
 
 ## To 2.10.0
 

@@ -9,7 +9,9 @@ use Symfony\Contracts\EventDispatcher\Event;
 
 /**
  * CLIENT_DENIED (2.10.0): the client API refused a known person: a closed module, scope, context, feature, recent check, or
- * an item that does not exist or may not be opened. Ids and codes only, never a value, a token or the check secret.
+ * an item that does not exist or may not be opened. Since 2.11.0 also every `503 unavailable` of a known person (error
+ * `unavailable`, reason one of the constants below), with the origin of the call once its context is known. Ids and codes
+ * only, never a value, a token or the check secret.
  *
  * Not sent for a request without a valid token (nobody is known) and not for a spent budget. A listener that throws is
  * logged and changes nothing.
@@ -23,6 +25,15 @@ final class VaultClientDeniedEvent extends Event
     public const CHECK_FOREIGN   = 'check_foreign';
     public const CHECK_EXPIRED   = 'check_expired';
     public const CHECK_FUTURE    = 'check_future';
+
+    /**
+     * Reasons of a `503 unavailable` (2.11.0): the proof storage of the application failed, the value could not be
+     * decrypted, the item limit could not be counted, or the audit of the reveal failed. Nothing was given out.
+     */
+    public const CHECK_UNAVAILABLE = 'check_unavailable';
+    public const DECRYPTION_FAILED = 'decryption_failed';
+    public const LIMIT_UNAVAILABLE = 'limit_unavailable';
+    public const AUDIT_FAILED      = 'audit_failed';
 
     public function __construct(
         private readonly string $userId,

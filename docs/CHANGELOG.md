@@ -74,6 +74,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `VaultClientSharedContextPolicyInterface`: a context policy of the client API can answer about colleagues with the
+  context of the request (`mayOpenSharedFromInContext()`), without keeping request state in the service. When the
+  `client_api.context_policy` service implements it, the vault asks it instead of `mayOpenSharedFrom()`. See
+  [USAGE](USAGE.md#client-api-2100).
+- `client_api.secret_access_rate_limit` (off by default): requests of API clients that open values get a budget of their
+  own, per person over all devices (60 a minute by default), and no longer spend `security.secret_access_rate_limit`.
+  Exact, counted in the database together with the item limit. A spent budget answers `429 rate_limited` and sends
+  `REVEAL_THROTTLED` with the window `client_secret_access`.
+- `REVEAL_FAILED` (`VaultRevealFailedEvent`): a reveal, copy, details or attachment download that passed every check and
+  then could not be given out. It carries the person, the item, the field names, the purpose, the reason
+  (`decryption_failed`, `audit_failed`, `limit_unavailable`), the channel (`web`, `extension` or the client's) and the
+  client origin. Never a value.
+
+### Changed
+
+- The client API now sends `CLIENT_DENIED` for every `503 unavailable` of a known person, with the error `unavailable`,
+  a reason (`check_unavailable`, `decryption_failed`, `limit_unavailable`, `audit_failed`) and the origin of the call.
+  The answer to the client is unchanged.
+
 ## [2.10.0] - 2026-12-21
 
 ### Added

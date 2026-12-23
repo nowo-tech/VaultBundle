@@ -35,6 +35,7 @@ use Nowo\VaultBundle\Service\VaultTagCommandsInterface;
 use Nowo\VaultBundle\Support\VaultUserDirectoryInterface;
 use Nowo\VaultBundle\Support\VaultUserReferenceResolverInterface;
 use Nowo\VaultBundle\Tests\App\ClientApi\ClientApiHost;
+use Nowo\VaultBundle\Tests\App\ClientApi\ContextClientApiHost;
 use Nowo\VaultBundle\Tests\App\Clock\StaticTestClock;
 use Nowo\VaultBundle\Tests\App\Ddd\DddUser;
 use Nowo\VaultBundle\Tests\App\Entity\User;
@@ -89,6 +90,8 @@ use const PHP_VERSION_ID;
  * - `_ahc`: `events.after_host_commit: true` (2.1.0, opt-in);
  * - `_api`: the client API with every port and reveal (2.10.0), a clock the tests can move and small item limits;
  *   `_apiread`: the client API without reveal, recent check and token revoker; `_prefixed`: its routes imported with a prefix;
+ *   `_apictx` (2.11.0): the context policy answers about colleagues with the context of the request; `_apisecret` (2.11.0):
+ *   `client_api.secret_access_rate_limit` on, 3 requests a minute, and the web budget at 4 a minute;
  * - `_refs`: relation mapping with a user directory that answers references by id only (2.5.0, audit ZCM-L3);
  * - 2.0 removed paths, each of which must fail the build: `_rmchecker` (`security.access_checker` names a class that
  *   still implements the removed access port), `_rmalias` (the application aliases the removed user locator id),
@@ -135,6 +138,10 @@ final class VariantKernel extends BaseKernel
 
     private readonly bool $prefixed;
 
+    private readonly bool $sharedContext;
+
+    private readonly bool $clientSecretBudget;
+
     private readonly ?string $removed;
 
     /** @var array{0: string, 1: string}|null [mode, port] of a `_compat<mode><port>` variant */
@@ -156,6 +163,8 @@ final class VariantKernel extends BaseKernel
         $this->passwordPolicy            = in_array('policy', $parts, true);
         $this->clientApi                 = array_values(array_intersect($parts, ['api', 'apiread']))[0] ?? null;
         $this->prefixed                  = in_array('prefixed', $parts, true);
+        $this->sharedContext             = in_array('apictx', $parts, true);
+        $this->clientSecretBudget        = in_array('apisecret', $parts, true);
         $removed                         = array_values(array_intersect($parts, ['rmchecker', 'rmalias', 'rmaccess', 'rmlocator', 'rmscope', 'pemfalse']));
         $this->removed                   = $removed[0] ?? null;
         $compat                          = null;
@@ -200,8 +209,10 @@ final class VariantKernel extends BaseKernel
         $refs    = $this->refsDirectory;
         $policy  = $this->passwordPolicy;
         $api     = $this->clientApi;
+        $ctx     = $this->sharedContext;
+        $secret  = $this->clientSecretBudget;
         $url     = $this->server ? '%env(VAULT_TEST_DATABASE_URL)%' : 'sqlite:///%kernel.cache_dir%/variant.db';
-        $loader->load(static function (ContainerBuilder $container) use ($byId, $xml, $ports, $worker, $url, $deny, $removed, $compat, $ahc, $refs, $policy, $api): void {
+        $loader->load(static function (ContainerBuilder $container) use ($byId, $xml, $ports, $worker, $url, $deny, $removed, $compat, $ahc, $refs, $policy, $api, $ctx, $secret): void {
             $orm = ['naming_strategy' => 'doctrine.orm.naming_strategy.underscore_number_aware'] + (PHP_VERSION_ID >= 80400 ? ['enable_native_lazy_objects' => true] : []);
             if (!$byId) {
                 $orm['mappings'] = ['TestUser' => ['type' => 'attribute', 'dir' => '%kernel.project_dir%/Entity', 'prefix' => 'Nowo\\VaultBundle\\Tests\\App\\Entity', 'is_bundle' => false]];
@@ -235,7 +246,7 @@ final class VariantKernel extends BaseKernel
                 $vault['health'] = ['policy_resolver' => 'app.password_policies'];
             }
             if ($api !== null) {
-                $container->register('app.client_api', ClientApiHost::class)->setPublic(true);
+                $container->register('app.client_api', $ctx ? ContextClientApiHost::class : ClientApiHost::class)->setPublic(true);
                 $container->register('app.test_clock', StaticTestClock::class)->setPublic(true);
                 $container->setAlias(ClockInterface::class, 'app.test_clock')->setPublic(true);
                 $vault['client_api'] = ['principal_resolver' => 'app.client_api', 'context_policy' => 'app.client_api', 'context_header' => 'X-Org-Id'];
@@ -244,6 +255,10 @@ final class VariantKernel extends BaseKernel
                     // The limits of the vault itself out of the way of the item limit.
                     $vault['reveal']                               = ['rate_limit' => ['per_user_per_minute' => 5000, 'per_user_per_hour' => 50000, 'per_user_item_field_per_minute' => 200]];
                     $vault['security']['secret_access_rate_limit'] = ['max_requests' => 5000];
+                    if ($secret) {
+                        $vault['client_api']['secret_access_rate_limit'] = ['enabled' => true, 'max_requests' => 3, 'window_seconds' => 60];
+                        $vault['security']['secret_access_rate_limit']   = ['max_requests' => 4];
+                    }
                 }
             }
             match ($removed) {
