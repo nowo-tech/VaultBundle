@@ -409,7 +409,7 @@ Listen to `VaultEvents::ITEM_READ_ONLY_RESOLVE` and call `$event->markReadOnly()
 | `ITEM_COPIED`, `ITEM_ATTACHMENT_DOWNLOADED` | A field was copied / an attachment downloaded (1.16.0; same `VaultItemRevealedEvent`) |
 | `ITEM_FIELD_REVEAL_CHECK` | Veto one field or the attachment before it leaves (1.16.0) |
 | `REVEAL_THROTTLED` | A reveal hit `reveal.rate_limit`, `security.secret_access_rate_limit` or (2.11.0) `client_api.secret_access_rate_limit` (1.16.0; alert on scraping) |
-| `REVEAL_FAILED` | A reveal, copy, details or attachment download passed every check and could not be given out (2.11.0; reason, channel, client origin, ids and field names; never a value) |
+| `REVEAL_FAILED` | A reveal, copy, details or attachment download passed every check and could not be given out (2.11.0; reason, channel, token family, client origin, ids and field names; never a value) |
 | `CATALOGUE_ACCESS_CHECK` | Grant or deny a scope catalogue (1.16.0) |
 | `HEALTH_ACCESS_CHECK` | Grant or deny a scope health report (1.16.0) |
 | `HEALTH_REPORT_GENERATED` | A health report was produced (1.16.0; actor, owner key, counts only) |
@@ -422,7 +422,7 @@ Listen to `VaultEvents::ITEM_READ_ONLY_RESOLVE` and call `$event->markReadOnly()
 | `ITEM_CHANGED` | Item activity (`VaultItemChangeEvent`: created, updated, trashed, restored, purged, moved; `secretChanged`) |
 | `FOLDER_CHANGED` | Folder activity (`VaultFolderChangeEvent`: created, renamed, trashed, restored, purged; ids only, 1.19.0) |
 | `TAG_CHANGED` | Tag activity (`VaultTagChangeEvent`: created, deleted; ids only, 1.19.0) |
-| `CLIENT_DENIED` | The [client API](#client-api-2100) refused a known person (2.10.0; error, exact reason, route, ids; never a value); since 2.11.0 also every `503 unavailable` |
+| `CLIENT_DENIED` | The [client API](#client-api-2100) refused a known person (2.10.0; error, exact reason, route, ids; never a value); since 2.11.0 also every `503 unavailable`, and `getFamily()` |
 | `CLIENT_LIMIT_REACHED` | A person asked for one item too many through clients (2.10.0; sent for every refused request) |
 | `CLIENT_LOGGED_OUT` | A client signed out (2.10.0); not sent when the application does not say who it was |
 
@@ -1014,6 +1014,11 @@ final readonly class ClientContexts implements VaultClientSharedContextPolicyInt
     }
 }
 ```
+
+**The token family (2.11.0).** Pass the family of the session in your token service as the last, optional argument
+of the principal (`new VaultClientPrincipal(..., family: 'vault')`; lower-case letters, digits, `_` and `-`, at most 32).
+The vault only passes it on: `VaultClientDeniedEvent::getFamily()`, `VaultRevealFailedEvent::getFamily()` and
+`VaultClientOrigin::$family` of every event of the call. Without it they are null. Nothing changes on the wire.
 
 Return null only for a token that is not valid: the client then forgets it. An exception answers 500 `server_error`
 without a detail (an HTTP exception keeps its status), and the client keeps its token.

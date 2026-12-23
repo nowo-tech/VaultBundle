@@ -132,6 +132,10 @@ open values count in a budget per person (`max_requests` in `window_seconds`, 60
 personal-data export and erasure. The table exists since 2.10.0: no migration. `reveal.rate_limit` still counts client
 reveals. Your own calls of `VaultClientItemsInterface::reveal()` are client calls and count there too.
 
+**Token family on the events.** `VaultClientPrincipal` and `VaultClientOrigin` have a new last, optional argument
+`family` (null by default), and `VaultClientDeniedEvent` a new last, optional argument and `getFamily()`. Pass the family
+from your resolver if you want it in your audit rows; nothing else changes.
+
 **More events on failures.** `CLIENT_DENIED` now also comes with every `503 unavailable` of a known person (error
 `unavailable`). If a listener of yours treats every `CLIENT_DENIED` as a refused access, look at `getError()`. A new event,
 `REVEAL_FAILED`, is sent when a reveal passed every check and then failed, on the web too.

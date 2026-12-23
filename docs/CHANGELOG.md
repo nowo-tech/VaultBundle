@@ -89,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`decryption_failed`, `audit_failed`, `limit_unavailable`), the channel (`web`, `extension` or the client's) and the
   client origin. Never a value.
 
+- An optional token family on `VaultClientPrincipal` (`family`), passed on to `VaultClientOrigin::$family`,
+  `VaultClientDeniedEvent::getFamily()` and `VaultRevealFailedEvent::getFamily()`. Null when the resolver gives none.
+
 ### Changed
 
 - The client API now sends `CLIENT_DENIED` for every `503 unavailable` of a known person, with the error `unavailable`,

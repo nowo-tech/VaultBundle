@@ -24,6 +24,8 @@ final readonly class VaultClientPrincipal
      * @param string $channel short name of the kind of client, e.g. `desktop` (not `web` or `extension`)
      * @param list<string> $scopes `vault:read`, `vault:reveal`, `vault:write`; others are ignored
      * @param string|null $deviceKeyId null; for a later release
+     * @param string|null $family 2.11.0: the token family of the session in your token service (e.g. `vault`), for the
+     *                            events of the call; null when your resolver does not know it. The characters of a channel
      *
      * @throws InvalidArgumentException for an invalid value; the message names the member and never quotes the value
      */
@@ -34,9 +36,10 @@ final readonly class VaultClientPrincipal
         public string $channel,
         array $scopes,
         public ?string $deviceKeyId = null,
+        public ?string $family = null,
     ) {
         // The same rules as the origin that every event of the call carries.
-        new VaultClientOrigin($channel, $tokenId, $userId, $publicId);
+        new VaultClientOrigin($channel, $tokenId, $userId, $publicId, $family);
         $this->scopes = $scopes;
     }
 

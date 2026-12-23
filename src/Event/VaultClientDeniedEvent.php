@@ -45,7 +45,17 @@ final class VaultClientDeniedEvent extends Event
         private readonly string $reason,
         private readonly ?string $targetId,
         private readonly ?VaultClientOrigin $clientOrigin = null,
+        private readonly ?string $family = null,
     ) {
+    }
+
+    /**
+     * 2.11.0: the token family of the session, as the principal resolver gave it; null when it gave none. Known also when
+     * the request was refused before its context was known.
+     */
+    public function getFamily(): ?string
+    {
+        return $this->family;
     }
 
     /**

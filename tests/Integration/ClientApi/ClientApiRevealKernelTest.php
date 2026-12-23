@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Tests\Integration\ClientApi;
 
+use InvalidArgumentException;
 use Nowo\VaultBundle\ClientApi\Model\VaultClientPrincipal;
 use Nowo\VaultBundle\Dto\VaultItemFormData;
 use Nowo\VaultBundle\Enum\VaultItemType;
@@ -63,7 +64,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         foreach ([[$shown[0], 'reveal'], [$copied[0], 'copy']] as [$event, $purpose]) {
             self::assertInstanceOf(VaultItemRevealedEvent::class, $event);
             self::assertSame([['password'], $purpose, 'desktop'], [$event->getFields(), $event->getPurpose(), $event->getChannel()]);
-            self::assertSame(['desktop', 'session-alice', 'org-1', 'request-1'], array_values((array) self::originOf($event)));
+            self::assertSame(['desktop', 'session-alice', 'org-1', 'request-1', null], array_values((array) self::originOf($event)));
         }
     }
 
@@ -390,6 +391,47 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         $check = $this->eventsNamed(VaultEvents::CLIENT_DENIED)[0];
         assert($check instanceof VaultClientDeniedEvent);
         self::assertNull($check->getTargetId());
+    }
+
+    /**
+     * 2.11.0: the token family the resolver gives is on CLIENT_DENIED and REVEAL_FAILED (and the origin); null without.
+     */
+    #[Test]
+    public function theTokenFamilyOfThePrincipalIsOnTheEvents(): void
+    {
+        $this->bootApi();
+        $id = $this->login('alice', 'T');
+        $this->sql('UPDATE vault_items SET ciphertext = ? WHERE id = ?', ['broken', $id]);
+        self::assertError(503, 'unavailable', $this->reveal('alice', $id));
+        $denied = $this->eventsNamed(VaultEvents::CLIENT_DENIED)[0];
+        $failed = $this->eventsNamed(VaultEvents::REVEAL_FAILED)[0];
+        assert($denied instanceof VaultClientDeniedEvent && $failed instanceof VaultRevealFailedEvent);
+        self::assertSame([null, null, null], [$denied->getFamily(), $failed->getFamily(), $denied->getClientOrigin()?->family]);
+
+        $this->events                        = [];
+        $this->host->sessions['token-alice'] = new VaultClientPrincipal($this->id('alice'), 'public-alice', 'session-alice', 'desktop', self::SCOPES, family: 'vault');
+        self::assertError(503, 'unavailable', $this->reveal('alice', $id));
+        $denied = $this->eventsNamed(VaultEvents::CLIENT_DENIED)[0];
+        $failed = $this->eventsNamed(VaultEvents::REVEAL_FAILED)[0];
+        assert($denied instanceof VaultClientDeniedEvent && $failed instanceof VaultRevealFailedEvent);
+        self::assertSame(['vault', 'vault', 'vault'], [$denied->getFamily(), $failed->getFamily(), $denied->getClientOrigin()?->family]);
+
+        // Known before the context too.
+        $this->events = [];
+        self::assertError(400, 'context_required', $this->api('alice', 'GET', '/vaults', null, ['X-Org-Id' => null]));
+        $denied = $this->eventsNamed(VaultEvents::CLIENT_DENIED)[0];
+        assert($denied instanceof VaultClientDeniedEvent);
+        self::assertSame(['vault', null], [$denied->getFamily(), $denied->getClientOrigin()]);
+
+        foreach (['Vault', '', 'web'] as $bad) {
+            try {
+                new VaultClientPrincipal('u', 'p', 't', 'desktop', [], family: $bad);
+                self::assertSame('web', $bad, 'the family follows the rules of a channel, web and extension included');
+            } catch (InvalidArgumentException $exception) {
+                self::assertNotSame('web', $bad);
+                self::assertSame('Invalid vault client origin: family.', $exception->getMessage());
+            }
+        }
     }
 
     #[Test]

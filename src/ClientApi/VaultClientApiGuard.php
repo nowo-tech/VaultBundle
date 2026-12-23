@@ -192,7 +192,7 @@ final readonly class VaultClientApiGuard
     {
         $principal = $session->principal;
         $this->logger?->notice('Vault client API request refused.', ['bundle' => 'nowo_vault', 'action' => 'client_denied', 'user_id' => $principal->userId, 'route' => $session->route, 'error' => $error, 'reason' => $reason ?? $error, 'request_id' => $session->requestId]);
-        $this->tell(new VaultClientDeniedEvent($principal->userId, $principal->tokenId, $principal->channel, $session->route, $session->requestId, $error, $reason ?? $error, $targetId, $session->origin()), VaultEvents::CLIENT_DENIED);
+        $this->tell(new VaultClientDeniedEvent($principal->userId, $principal->tokenId, $principal->channel, $session->route, $session->requestId, $error, $reason ?? $error, $targetId, $session->origin(), $principal->family), VaultEvents::CLIENT_DENIED);
 
         throw new VaultClientApiException($status, $error);
     }

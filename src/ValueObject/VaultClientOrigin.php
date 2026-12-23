@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\ValueObject;
 
 use InvalidArgumentException;
+use Nowo\VaultBundle\ClientApi\Model\VaultClientPrincipal;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
 
 use function in_array;
@@ -32,6 +33,8 @@ final readonly class VaultClientOrigin
      * @param string $tokenId id of the token the client used, never the token
      * @param string $contextKey the host's key of the context the call is for
      * @param string $requestId id of the request, for the host's logs
+     * @param string|null $family 2.11.0: the host's token family of the session (e.g. `vault`), from
+     *                            {@see VaultClientPrincipal::$family}; null when unknown
      *
      * @throws InvalidArgumentException for an invalid value; the message names the member and never quotes the value
      */
@@ -40,7 +43,12 @@ final readonly class VaultClientOrigin
         public string $tokenId,
         public string $contextKey,
         public string $requestId,
+        public ?string $family = null,
     ) {
+        if ($family !== null && preg_match(self::CHANNEL_PATTERN, $family) !== 1) {
+            throw new InvalidArgumentException('Invalid vault client origin: family.');
+        }
+
         if (preg_match(self::CHANNEL_PATTERN, $channel) !== 1 || in_array($channel, [VaultItemRevealedEvent::CHANNEL_WEB, VaultItemRevealedEvent::CHANNEL_EXTENSION], true)) {
             throw new InvalidArgumentException('Invalid vault client origin: channel.');
         }

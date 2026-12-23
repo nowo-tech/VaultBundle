@@ -111,6 +111,15 @@ final class VaultRevealFailedEvent extends Event
     }
 
     /**
+     * The token family of the client session, as the principal resolver gave it; null on the web, the browser extension,
+     * a command, host code, or when the resolver gave none.
+     */
+    public function getFamily(): ?string
+    {
+        return $this->clientOrigin?->family;
+    }
+
+    /**
      * Where the API client call comes from: session id, context and request id. Null: the web, the browser extension, a
      * command or host code.
      */

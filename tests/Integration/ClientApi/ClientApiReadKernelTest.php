@@ -467,7 +467,7 @@ final class ClientApiReadKernelTest extends KernelTestCase
             $events = $this->eventsNamed($name);
             self::assertCount(4, $events);
             foreach ($events as $event) {
-                self::assertSame(['desktop', 'session-alice', 'org-1', 'request-1'], array_values((array) self::originOf($event)));
+                self::assertSame(['desktop', 'session-alice', 'org-1', 'request-1', null], array_values((array) self::originOf($event)));
             }
         }
         self::assertStringNotContainsString('Trashed', json_encode(self::json($this->api('alice', 'GET', '/items?vault=personal')), JSON_THROW_ON_ERROR));
