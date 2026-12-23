@@ -127,10 +127,12 @@ keep it, returning `false`. A policy that only implements `VaultClientContextPol
 
 **A budget of their own for clients.** With `client_api.secret_access_rate_limit.enabled: true`, requests of clients that
 open values count in a budget per person (`max_requests` in `window_seconds`, 60 a minute by default) and no longer in
-`security.secret_access_rate_limit`. Each counted request adds a row of kind `secret_access` to
-`{table_prefix}_client_item_uses` (no item, a random key), deleted once it is out of the window, and covered by the
-personal-data export and erasure. The table exists since 2.10.0: no migration. `reveal.rate_limit` still counts client
-reveals. Your own calls of `VaultClientItemsInterface::reveal()` are client calls and count there too.
+`security.secret_access_rate_limit` nor in `reveal.rate_limit`: the client budget and the item limit take their place
+for clients, and the web keeps both of its own. Each counted request adds a row of kind `secret_access` to
+`{table_prefix}_client_item_uses` (no item, a random key). The rows out of the window are deleted at the person's next
+counted request; those of a person who stops using a client stay until `nowo:vault:client-api:purge`, up to 24 hours.
+They are covered by the personal-data export and erasure. The table exists since 2.10.0: no migration. Your own calls of
+`VaultClientItemsInterface::reveal()` are client calls and count there too.
 
 **Token family on the events.** `VaultClientPrincipal` and `VaultClientOrigin` have a new last, optional argument
 `family` (null by default), and `VaultClientDeniedEvent` a new last, optional argument and `getFamily()`. Pass the family

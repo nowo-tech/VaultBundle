@@ -134,7 +134,7 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
             $item = $this->visibleItem($user, $ownerKey, $itemId, false);
             self::requirePurpose($purpose);
 
-            return $this->revealer->reveal($user, $item, $field, $purpose, $this->countRead($user, $itemId));
+            return $this->revealer->reveal($user, $item, $field, $purpose, $this->countRead($user, $itemId), $this->ownClientBudget());
         });
     }
 
@@ -157,7 +157,7 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
             $item = $this->visibleItem($user, $ownerKey, $itemId, false);
             self::requirePurpose($purpose);
 
-            return $this->revealer->revealDetails($user, $item, $purpose, $this->countRead($user, $itemId));
+            return $this->revealer->revealDetails($user, $item, $purpose, $this->countRead($user, $itemId), $this->ownClientBudget());
         });
     }
 
@@ -166,6 +166,14 @@ final readonly class VaultClientItems implements VaultClientItemsInterface
         if (!in_array($purpose, [VaultItemRevealedEvent::PURPOSE_REVEAL, VaultItemRevealedEvent::PURPOSE_COPY], true)) {
             throw new InvalidArgumentException('Unknown vault reveal purpose.');
         }
+    }
+
+    /**
+     * 2.11.0: whether the item limit also counts these calls in the client budget, so the web budgets are not spent.
+     */
+    private function ownClientBudget(): bool
+    {
+        return $this->itemLimiter instanceof VaultClientItemLimiter && $this->itemLimiter->hasSecretAccessBudget();
     }
 
     /**

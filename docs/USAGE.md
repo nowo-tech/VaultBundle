@@ -1079,9 +1079,10 @@ A person can open 20 different items an hour and 60 a day, over all devices; ope
 twice. The count is saved before the item is decrypted and is never given back. Over the limit: `429 item_limit` with
 `Retry-After`, and `CLIENT_LIMIT_REACHED`, so you can tell the person. The web pages neither count nor are blocked.
 
-Requests that open values also spend the per-person budget of `security.secret_access_rate_limit`, shared with the web
-pages. With [`client_api.secret_access_rate_limit`](CONFIGURATION.md#client-api-client_api) on (2.11.0), clients have a
-budget of their own instead (60 requests a minute by default), so a busy client never blocks the web, nor the web a client.
+Requests that open values also spend the per-person budgets of `security.secret_access_rate_limit` and
+`reveal.rate_limit`, shared with the web pages. With [`client_api.secret_access_rate_limit`](CONFIGURATION.md#client-api-client_api)
+on (2.11.0), clients have a budget of their own instead of both (60 requests a minute by default), so a busy client never
+blocks the web, nor the web a client.
 It is exact and counted with the item limit: every request counts, the same item again too, and a refused request counts
 in neither. Spent: `429 rate_limited` with `Retry-After`, and `REVEAL_THROTTLED` with the window `client_secret_access`.
 

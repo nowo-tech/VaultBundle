@@ -63,9 +63,6 @@ final readonly class VaultFieldRevealer
 {
     /**
      * @param array<string, list<string>>|null $revealableFields `reveal.revealable_fields` (item type => payload keys); null = the secret fields of each type
-     * @param bool $clientSecretAccessLimit 2.11.0, `client_api.secret_access_rate_limit.enabled`: a client call that the client
-     *                                      item limit counts (it has a `$beforeDecrypt`) does not spend the web budget of
-     *                                      `security.secret_access_rate_limit`; the item limit counts it in its own budget
      */
     public function __construct(
         private VaultPayloadCryptographerInterface $cryptographer,
@@ -77,7 +74,6 @@ final readonly class VaultFieldRevealer
         private ?array $revealableFields = null,
         private ?VaultUserReferenceResolverInterface $users = null,
         private ?VaultClientOriginStack $origins = null,
-        private bool $clientSecretAccessLimit = false,
     ) {
     }
 
@@ -96,18 +92,22 @@ final readonly class VaultFieldRevealer
      *
      * @param Closure(): void|null $beforeDecrypt runs after the veto and the limits, before anything is decrypted (2.10.0): the item
      *                                            limit of the client API. What it throws refuses the reveal
+     * @param bool $ownClientBudget 2.11.0: the caller states that `$beforeDecrypt` counts this client call in a budget of
+     *                              its own (`client_api.secret_access_rate_limit`). Only then, and only inside a client
+     *                              call with a `$beforeDecrypt`, the web budgets `security.secret_access_rate_limit` and
+     *                              `reveal.rate_limit` are not spent
      *
      * @throws VaultRevealRefusedException
      * @throws VaultDecryptionFailedException
      */
-    public function reveal(UserInterface $user, VaultItem $item, string $field, string $purpose = VaultItemRevealedEvent::PURPOSE_REVEAL, ?Closure $beforeDecrypt = null): VaultRevealedValue
+    public function reveal(UserInterface $user, VaultItem $item, string $field, string $purpose = VaultItemRevealedEvent::PURPOSE_REVEAL, ?Closure $beforeDecrypt = null, bool $ownClientBudget = false): VaultRevealedValue
     {
         $purpose = $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultItemRevealedEvent::PURPOSE_COPY : VaultItemRevealedEvent::PURPOSE_REVEAL;
         if (!in_array($field, $this->revealableFields($item->getItemType()), true)) {
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        $this->authorise($user, $item, [$field], $field, $purpose, $beforeDecrypt instanceof Closure);
+        $this->authorise($user, $item, [$field], $field, $purpose, $ownClientBudget && $beforeDecrypt instanceof Closure);
         $this->beforeDecrypt($user, $item, [$field], $purpose, $beforeDecrypt);
         $value = self::fieldValue($this->decrypt($user, $item, [$field], $purpose), $field);
         $this->audit($user, $item, [$field], $purpose, self::eventOf($purpose));
@@ -121,6 +121,7 @@ final readonly class VaultFieldRevealer
      * the limits count one request, and one audit event names the fields that are returned.
      *
      * @param Closure(): void|null $beforeDecrypt see {@see self::reveal()}
+     * @param bool $ownClientBudget see {@see self::reveal()}
      *
      * @throws VaultRevealRefusedException also when no field is left
      * @throws VaultDecryptionFailedException
@@ -129,11 +130,11 @@ final readonly class VaultFieldRevealer
      *
      * @internal
      */
-    public function revealDetails(UserInterface $user, VaultItem $item, string $purpose, ?Closure $beforeDecrypt = null): HiddenInput
+    public function revealDetails(UserInterface $user, VaultItem $item, string $purpose, ?Closure $beforeDecrypt = null, bool $ownClientBudget = false): HiddenInput
     {
         $purpose = $purpose === VaultItemRevealedEvent::PURPOSE_COPY ? VaultItemRevealedEvent::PURPOSE_COPY : VaultItemRevealedEvent::PURPOSE_REVEAL;
         $type    = $item->getItemType();
-        $fields  = $this->authorise($user, $item, array_values(array_diff(VaultItemFormData::payloadFields($type), VaultItemFormData::secretPayloadFields($type))), 'details', $purpose, $beforeDecrypt instanceof Closure);
+        $fields  = $this->authorise($user, $item, array_values(array_diff(VaultItemFormData::payloadFields($type), VaultItemFormData::secretPayloadFields($type))), 'details', $purpose, $ownClientBudget && $beforeDecrypt instanceof Closure);
         $this->beforeDecrypt($user, $item, $fields, $purpose, $beforeDecrypt);
         $payload = $this->decrypt($user, $item, $fields, $purpose);
         $values  = [];
@@ -198,11 +199,11 @@ final readonly class VaultFieldRevealer
      *
      * @param list<string> $fields
      * @param string $limited the name the per-field limit counts under
-     * @param bool $clientCounted whether the client item limit counts this request ({@see self::reveal()} `$beforeDecrypt`)
+     * @param bool $ownClientBudget whether the caller counts this request in the client budget ({@see self::reveal()})
      *
      * @return non-empty-list<string> the fields without a veto
      */
-    private function authorise(UserInterface $user, VaultItem $item, array $fields, string $limited, string $purpose, bool $clientCounted): array
+    private function authorise(UserInterface $user, VaultItem $item, array $fields, string $limited, string $purpose, bool $ownClientBudget): array
     {
         // 1.17.0 (LQ-V-L1): a user the vault does not accept never gets a decrypted value, whoever calls the service.
         if ($this->users instanceof VaultUserReferenceResolverInterface && !$this->users->isAccepted($user)) {
@@ -221,10 +222,12 @@ final readonly class VaultFieldRevealer
             throw new VaultRevealRefusedException(VaultRevealRefusedException::NOT_REVEALABLE);
         }
 
-        // 2.11.0: a client call with a budget of its own; anything else (web, extension, a client call nobody counts) spends
-        // the web budget.
-        $ownBudget = $this->clientSecretAccessLimit && $clientCounted && $this->origins?->current() instanceof VaultClientOrigin;
-        if (!$ownBudget && $this->secretAccessRateLimiter instanceof VaultSecretAccessRateLimiter && !$this->secretAccessRateLimiter->consume($user)) {
+        // 2.11.0: a client call with a budget of its own spends neither web budget; anything else (web, extension, a client
+        // call nobody counts) spends both.
+        if ($ownClientBudget && $this->origins?->current() instanceof VaultClientOrigin) {
+            return $granted;
+        }
+        if ($this->secretAccessRateLimiter instanceof VaultSecretAccessRateLimiter && !$this->secretAccessRateLimiter->consume($user)) {
             $this->throttled($user, $item, VaultRevealThrottledEvent::WINDOW_SECRET_ACCESS, $this->secretAccessRateLimiter->getWindowSeconds());
         }
 

@@ -95,7 +95,6 @@ use Nowo\VaultBundle\Service\VaultClientGrantsInterface;
 use Nowo\VaultBundle\Service\VaultClientItems;
 use Nowo\VaultBundle\Service\VaultClientItemsInterface;
 use Nowo\VaultBundle\Service\VaultExtensionTokenCommands;
-use Nowo\VaultBundle\Service\VaultFieldRevealer;
 use Nowo\VaultBundle\Service\VaultFolderCommands;
 use Nowo\VaultBundle\Service\VaultFolderCommandsInterface;
 use Nowo\VaultBundle\Service\VaultFolderService;
@@ -790,8 +789,8 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
      * personal-data services, which erase and export rows an earlier configuration left. On: the routes, their services, the
      * exact item limit of {@see VaultClientItems} and the tables in the schema.
      *
-     * 2.11.0: `secret_access_rate_limit` on gives client requests a budget of their own in the item limit, and the revealer
-     * stops spending the web budget for them.
+     * 2.11.0: `secret_access_rate_limit` on gives client requests a budget of their own in the item limit; the client
+     * services then tell the revealer not to spend the web budgets for them.
      *
      * @param array{principal_resolver: string|null, context_policy: string|null, context_header: string, token_revoker: string|null, recent_check: string|null, recent_check_max_age: int, reveal: bool, item_limits: array{read: array{hour: int, day: int}}, secret_access_rate_limit: array{enabled: bool, max_requests: int, window_seconds: int}, budgets: array{invalid_token: int, token: int, cache_pool: string}} $api
      */
@@ -834,9 +833,6 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
             $secretAccess,
         ]));
         $container->getDefinition(VaultClientItems::class)->setArgument('$itemLimiter', new Reference(VaultClientItemLimiter::class));
-        if ($secretAccess !== null) {
-            $container->getDefinition(VaultFieldRevealer::class)->setArgument('$clientSecretAccessLimit', true);
-        }
 
         $container->setDefinition(VaultClientApiGuard::class, (new Definition(VaultClientApiGuard::class))
             ->setArgument('$principals', $port('principal_resolver'))

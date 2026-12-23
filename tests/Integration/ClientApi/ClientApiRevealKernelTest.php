@@ -338,7 +338,8 @@ final class ClientApiRevealKernelTest extends KernelTestCase
             return array_map(static function (object $event): array {
                 assert($event instanceof VaultRevealFailedEvent);
 
-                return [$event->getReason(), $event->getChannel(), $event->getPurpose(), $event->getFields(), $event->getClientOrigin()?->contextKey, $event->getClientOrigin()?->tokenId];
+                // The field names last.
+                return [$event->getReason(), $event->getChannel(), $event->getPurpose(), $event->getClientOrigin()?->contextKey, $event->getClientOrigin()?->tokenId, $event->getFields()];
             }, $this->eventsNamed(VaultEvents::REVEAL_FAILED));
         };
         $denied = static fn (string $reason, string $route = 'reveal'): array => ['unavailable', $reason, $route, 'desktop', 'session-alice', 'org-1', 'request-1'];
@@ -353,7 +354,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
         $this->events = [];
         self::assertError(503, 'unavailable', $this->reveal('alice', $id, purpose: 'copy'));
         self::assertSame([$denied(VaultClientDeniedEvent::DECRYPTION_FAILED)], $denials());
-        self::assertSame([[VaultRevealFailedEvent::REASON_DECRYPTION_FAILED, 'desktop', 'copy', ['password'], 'org-1', 'session-alice']], $failures());
+        self::assertSame([[VaultRevealFailedEvent::REASON_DECRYPTION_FAILED, 'desktop', 'copy', 'org-1', 'session-alice', ['password']]], $failures());
         $failed = $this->eventsNamed(VaultEvents::REVEAL_FAILED)[0];
         assert($failed instanceof VaultRevealFailedEvent);
         self::assertSame([$this->id('alice'), $id, VaultItemType::Login, $this->own('alice'), $this->clock()->now()->getTimestamp()], [$failed->getUserId(), $failed->getItemId(), $failed->getItemType(), $failed->getOwnerKey(), $failed->getOccurredAt()->getTimestamp()]);
@@ -380,7 +381,7 @@ final class ClientApiRevealKernelTest extends KernelTestCase
             $connection->executeStatement('ALTER TABLE away RENAME TO vault_client_item_uses');
         }
         self::assertSame([$denied(VaultClientDeniedEvent::LIMIT_UNAVAILABLE)], $denials());
-        self::assertSame([[VaultRevealFailedEvent::REASON_LIMIT_UNAVAILABLE, 'desktop', 'reveal', ['password'], 'org-1', 'session-alice']], $failures());
+        self::assertSame([[VaultRevealFailedEvent::REASON_LIMIT_UNAVAILABLE, 'desktop', 'reveal', 'org-1', 'session-alice', ['password']]], $failures());
 
         // The application's proof storage fails: before the item is read, so no target and no failed reveal.
         $this->events           = [];

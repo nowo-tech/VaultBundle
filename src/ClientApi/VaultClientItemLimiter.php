@@ -79,6 +79,14 @@ final readonly class VaultClientItemLimiter
     }
 
     /**
+     * 2.11.0: whether the requests counted here have a budget of their own (`client_api.secret_access_rate_limit`).
+     */
+    public function hasSecretAccessBudget(): bool
+    {
+        return $this->secretAccess !== null;
+    }
+
+    /**
      * Counts the item for the person, once per window however often it is opened.
      *
      * @throws VaultItemLimitReachedException when the item would be one too many; nothing was counted

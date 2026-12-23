@@ -18,6 +18,7 @@ use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 use function array_column;
+use function array_fill;
 use function array_map;
 use function assert;
 use function count;
@@ -38,7 +39,7 @@ final class ClientApiSecretBudgetKernelTest extends KernelTestCase
     public function everyClientRequestCountsAndARefusedOneCountsNothing(): void
     {
         $this->bootApi(self::VARIANT);
-        $id = $this->login('alice', 'T', ['password' => 'VALUE-1']);
+        $id = $this->login('alice', 'T', ['password' => 'FAKE-FIXTURE']);
         // The same item again counts too: the budget is of requests, the item limit of items.
         self::json($this->reveal('alice', $id));
         self::json($this->reveal('alice', $id, purpose: 'copy'));
@@ -80,7 +81,7 @@ final class ClientApiSecretBudgetKernelTest extends KernelTestCase
     public function theWebAndTheClientsDoNotSpendEachOthersBudget(): void
     {
         $this->bootApi(self::VARIANT);
-        $id       = $this->login('alice', 'T', ['password' => 'VALUE-1']);
+        $id       = $this->login('alice', 'T', ['password' => 'FAKE-FIXTURE']);
         $revealer = $this->container->get(VaultFieldRevealer::class);
         assert($revealer instanceof VaultFieldRevealer);
         $web = fn (): VaultRevealedValue => $revealer->reveal($this->users['alice'], $this->stored($id), 'password');
@@ -88,8 +89,12 @@ final class ClientApiSecretBudgetKernelTest extends KernelTestCase
         for ($i = 0; $i < 3; ++$i) {
             self::json($this->reveal('alice', $id));
         }
+        // Requests the client budget refuses spend nothing of the web either (`reveal.rate_limit` is 4 a minute here too).
+        for ($i = 0; $i < 5; ++$i) {
+            self::assertError(429, 'rate_limited', $this->reveal('alice', $id));
+        }
         for ($i = 0; $i < 4; ++$i) {
-            self::assertSame('VALUE-1', $web()->get());
+            self::assertSame('FAKE-FIXTURE', $web()->get());
         }
         try {
             $web();
@@ -99,7 +104,7 @@ final class ClientApiSecretBudgetKernelTest extends KernelTestCase
         }
         self::assertError(429, 'rate_limited', $this->reveal('alice', $id));
         $windows = array_map(static fn (object $event): string => $event instanceof VaultRevealThrottledEvent ? $event->getWindow() : '', $this->eventsNamed(VaultEvents::REVEAL_THROTTLED));
-        self::assertSame([VaultRevealThrottledEvent::WINDOW_SECRET_ACCESS, VaultRevealThrottledEvent::WINDOW_CLIENT_SECRET_ACCESS], $windows);
+        self::assertSame([...array_fill(0, 5, VaultRevealThrottledEvent::WINDOW_CLIENT_SECRET_ACCESS), VaultRevealThrottledEvent::WINDOW_SECRET_ACCESS, VaultRevealThrottledEvent::WINDOW_CLIENT_SECRET_ACCESS], $windows);
 
         // A client call of the application itself is a client call: its own budget, not the web one.
         $this->clock()->modify('+60 seconds');
@@ -111,7 +116,7 @@ final class ClientApiSecretBudgetKernelTest extends KernelTestCase
         }
         self::assertSame(3, $this->budgetRows('alice'));
         for ($i = 0; $i < 4; ++$i) {
-            self::assertSame('VALUE-1', $web()->get());
+            self::assertSame('FAKE-FIXTURE', $web()->get());
         }
     }
 

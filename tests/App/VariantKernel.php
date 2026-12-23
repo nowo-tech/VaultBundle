@@ -91,7 +91,7 @@ use const PHP_VERSION_ID;
  * - `_api`: the client API with every port and reveal (2.10.0), a clock the tests can move and small item limits;
  *   `_apiread`: the client API without reveal, recent check and token revoker; `_prefixed`: its routes imported with a prefix;
  *   `_apictx` (2.11.0): the context policy answers about colleagues with the context of the request; `_apisecret` (2.11.0):
- *   `client_api.secret_access_rate_limit` on, 3 requests a minute, and the web budget at 4 a minute;
+ *   `client_api.secret_access_rate_limit` on, 3 requests a minute, and both web budgets at 4 a minute;
  * - `_refs`: relation mapping with a user directory that answers references by id only (2.5.0, audit ZCM-L3);
  * - 2.0 removed paths, each of which must fail the build: `_rmchecker` (`security.access_checker` names a class that
  *   still implements the removed access port), `_rmalias` (the application aliases the removed user locator id),
@@ -256,8 +256,9 @@ final class VariantKernel extends BaseKernel
                     $vault['reveal']                               = ['rate_limit' => ['per_user_per_minute' => 5000, 'per_user_per_hour' => 50000, 'per_user_item_field_per_minute' => 200]];
                     $vault['security']['secret_access_rate_limit'] = ['max_requests' => 5000];
                     if ($secret) {
-                        $vault['client_api']['secret_access_rate_limit'] = ['enabled' => true, 'max_requests' => 3, 'window_seconds' => 60];
-                        $vault['security']['secret_access_rate_limit']   = ['max_requests' => 4];
+                        $vault['client_api']['secret_access_rate_limit']      = ['enabled' => true, 'max_requests' => 3, 'window_seconds' => 60];
+                        $vault['security']['secret_access_rate_limit']        = ['max_requests' => 4];
+                        $vault['reveal']['rate_limit']['per_user_per_minute'] = 4;
                     }
                 }
             }

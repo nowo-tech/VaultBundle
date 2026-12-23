@@ -576,7 +576,7 @@ final class Configuration implements ConfigurationInterface
                             ->end()
                         ->end()
                         ->arrayNode('secret_access_rate_limit')
-                            ->info('2.11.0: requests of API clients that open values, per person over all devices, in a budget of their own: with it on they no longer spend security.secret_access_rate_limit, so a busy client never blocks the web pages. Exact, kept in the database with the item limit. Off: client requests share the web budget, as in 2.10.')
+                            ->info('2.11.0: requests of API clients that open values, per person over all devices, in a budget of their own: with it on they no longer spend security.secret_access_rate_limit nor reveal.rate_limit, so a busy client never blocks the web pages. Exact, kept in the database with the item limit. Off: client requests share the web budget, as in 2.10.')
                             ->addDefaultsIfNotSet()
                             ->children()
                                 ->booleanNode('enabled')->defaultFalse()->end()

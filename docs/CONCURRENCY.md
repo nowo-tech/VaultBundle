@@ -213,8 +213,9 @@ request saved too.
 
 With `client_api.secret_access_rate_limit` on (2.11.0) the budget of client requests is counted in the same transaction,
 under the same lock: the read after the `UPDATE` sees the person's item uses and budget rows together, nothing is
-written when either is full, and the inserts follow. No shared or locking read comes before them, so the MySQL and MariaDB
-gap locks of two people never meet. Requests of different people do not wait for each other.
+written when either is full, and the inserts follow. No shared or locking read comes before them. Requests of different
+people lock different rows; on MySQL and MariaDB their inserts into the same index may wait briefly for each other, but
+they never deadlock and never count for each other (tested with two people in parallel).
 
 The limit holds at every isolation level. Keep the default one: with `SERIALIZABLE` on MariaDB, or `REPEATABLE READ` or
 `SERIALIZABLE` as the session default on PostgreSQL, most parallel reveals of **one** person fail with 503.

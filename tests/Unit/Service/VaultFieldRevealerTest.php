@@ -157,9 +157,10 @@ final class VaultFieldRevealerTest extends TestCase
     }
 
     /**
-     * 2.11.0, `client_api.secret_access_rate_limit`: only a client call that the item limit counts skips the web budget.
+     * 2.11.0, `client_api.secret_access_rate_limit`: only a client call whose caller says it counts it in a budget of its
+     * own (and passes the counter) spends neither `security.secret_access_rate_limit` nor `reveal.rate_limit`.
      */
-    public function testAClientCallWithABudgetOfItsOwnSkipsTheWebBudget(): void
+    public function testAClientCallWithABudgetOfItsOwnSpendsNoWebBudget(): void
     {
         $user    = new TestUser('1');
         $login   = new VaultItem(VaultItemType::Login, 'Mail', $user, 'c');
@@ -169,21 +170,28 @@ final class VaultFieldRevealerTest extends TestCase
         $count   = static function () use (&$counted): void {
             ++$counted;
         };
-        $limiter  = new VaultSecretAccessRateLimiter(new ArrayAdapter(), 1, 60, true);
-        $revealer = new VaultFieldRevealer($this->crypto(), $this->dispatcher, null, $limiter, null, $this->logger, origins: $origins, clientSecretAccessLimit: true);
+        // One request a window in each web budget.
+        $revealer = new VaultFieldRevealer($this->crypto(), $this->dispatcher, new VaultRevealRateLimiter(new ArrayAdapter(), 1, 10, 10), new VaultSecretAccessRateLimiter(new ArrayAdapter(), 1, 60, true), null, $this->logger, origins: $origins);
 
         for ($i = 0; $i < 3; ++$i) {
-            $origins->run($origin, static fn (): VaultRevealedValue => $revealer->reveal($user, $login, 'password', beforeDecrypt: $count));
+            $origins->run($origin, static fn (): VaultRevealedValue => $revealer->reveal($user, $login, 'password', beforeDecrypt: $count, ownClientBudget: true));
+            $origins->run($origin, static fn (): array => $revealer->revealDetails($user, $login, 'reveal', $count, true)->values());
         }
-        self::assertSame(3, $counted);
-        // The web, and a client call nobody counts, spend the web budget.
+        self::assertSame(6, $counted);
+        // The web still has both budgets whole: the first request passes, the second is refused.
         $revealer->reveal($user, $login, 'password');
-        $this->assertRefused(VaultRevealRefusedException::THROTTLED, static fn (): mixed => $origins->run($origin, static fn (): VaultRevealedValue => $revealer->reveal($user, $login, 'password')));
+        $this->assertRefused(VaultRevealRefusedException::THROTTLED, static fn (): VaultRevealedValue => $revealer->reveal($user, $login, 'password'));
 
-        // Off (the default): every call spends the web budget.
-        $shared = new VaultFieldRevealer($this->crypto(), $this->dispatcher, null, new VaultSecretAccessRateLimiter(new ArrayAdapter(), 1, 60, true), origins: $origins);
-        $origins->run($origin, static fn (): VaultRevealedValue => $shared->reveal($user, $login, 'password', beforeDecrypt: $count));
-        $this->assertRefused(VaultRevealRefusedException::THROTTLED, static fn (): mixed => $origins->run($origin, static fn (): VaultRevealedValue => $shared->revealDetails($user, $login, 'reveal', $count)->values()));
+        // Without the statement, without a counter, or outside a client call, every request spends the web budgets.
+        foreach ([
+            static fn (VaultFieldRevealer $r): mixed => $origins->run($origin, static fn (): VaultRevealedValue => $r->reveal($user, $login, 'password', beforeDecrypt: $count)),
+            static fn (VaultFieldRevealer $r): mixed => $origins->run($origin, static fn (): VaultRevealedValue => $r->reveal($user, $login, 'password', ownClientBudget: true)),
+            static fn (VaultFieldRevealer $r): mixed => $r->reveal($user, $login, 'password', beforeDecrypt: $count, ownClientBudget: true),
+        ] as $call) {
+            $fresh = new VaultFieldRevealer($this->crypto(), $this->dispatcher, null, new VaultSecretAccessRateLimiter(new ArrayAdapter(), 1, 60, true), origins: $origins);
+            $call($fresh);
+            $this->assertRefused(VaultRevealRefusedException::THROTTLED, static fn (): mixed => $call($fresh));
+        }
     }
 
     public function testVetoThrottleAndAuditFailure(): void
