@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.11.0] - 2026-12-23](#2110---2026-12-23)
 - [[2.10.0] - 2026-12-21](#2100---2026-12-21)
 - [[2.9.0] - 2026-12-21](#290---2026-12-21)
 - [[2.8.0] - 2026-12-16](#280---2026-12-16)
@@ -74,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-23
+
 ### Added
 
 - `VaultClientSharedContextPolicyInterface`: a context policy of the client API can answer about colleagues with the
@@ -99,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The client API now sends `CLIENT_DENIED` for every `503 unavailable` of a known person, with the error `unavailable`,
   a reason (`check_unavailable`, `decryption_failed`, `limit_unavailable`, `audit_failed`) and the origin of the call.
   The answer to the client is unchanged.
+
+[2.11.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v2.11.0
 
 ## [2.10.0] - 2026-12-21
 
@@ -1741,7 +1746,7 @@ First stable release of **VaultBundle** — password and secrets vault for Symfo
 - Replaced Yopass share/E2E scaffolding with vault domain model
 - Documentation rewritten for vault use cases
 
-[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/VaultBundle/compare/v2.11.0...HEAD
 [1.3.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.3.0
 [1.2.0]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.2.0
 [1.1.5]: https://github.com/nowo-tech/VaultBundle/releases/tag/v1.1.5
