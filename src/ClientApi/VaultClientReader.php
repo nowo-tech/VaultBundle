@@ -9,6 +9,7 @@ use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Generator;
 use Nowo\VaultBundle\ClientApi\Contract\VaultClientContextPolicyInterface;
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientSharedContextPolicyInterface;
 use Nowo\VaultBundle\ClientApi\Model\VaultClientVaults;
 use Nowo\VaultBundle\Entity\VaultFolder;
 use Nowo\VaultBundle\Entity\VaultItem;
@@ -60,7 +61,8 @@ use function usort;
  * {@see VaultClientItems} decrypts, on the server, to say which fields are filled.
  *
  * Two walls stand in front of every row: the vault it belongs to must be one of the context
- * ({@see VaultClientVaults}, and for a colleague's own item `mayOpenSharedFrom()`), and the person must have View access.
+ * ({@see VaultClientVaults}, and for a colleague's own item `mayOpenSharedFromInContext()` or `mayOpenSharedFrom()`), and the
+ * person must have View access.
  * Anything else, an unknown id included, is one and the same {@see VaultAccessDeniedException}.
  *
  * Every question to the application carries the origin of the call. Stateless (FrankenPHP worker mode, kernel reset off).
@@ -308,12 +310,17 @@ final readonly class VaultClientReader
     }
 
     /**
-     * The application's answer about a colleague, asked once per request and person.
+     * The application's answer about a colleague, asked once per request and person. A policy that knows the context
+     * (2.11.0) is asked with the context of the request; without a context the answer is no.
      */
     private function mayOpenFrom(VaultClientSession $session, string $colleague): bool
     {
         if (!$session->colleagues->offsetExists($colleague)) {
-            $session->colleagues->offsetSet($colleague, $this->contexts->mayOpenSharedFrom($session->principal, $colleague));
+            $contexts = $this->contexts;
+            $context  = $session->contextKey;
+            $session->colleagues->offsetSet($colleague, $contexts instanceof VaultClientSharedContextPolicyInterface
+                ? $context !== null && $context !== '' && $contexts->mayOpenSharedFromInContext($session->principal, $colleague, $context)
+                : $contexts->mayOpenSharedFrom($session->principal, $colleague));
         }
 
         return $session->colleagues->offsetGet($colleague) === true;

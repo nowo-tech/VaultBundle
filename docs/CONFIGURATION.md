@@ -673,12 +673,15 @@ nowo_vault:
 | `client_api.recent_check_max_age` | `600` | Seconds a proof is good for, 60 to 1800. Use never extends it |
 | `client_api.reveal` | `false` | Clients can open values. With `true` you also state that your application audits reveals (`ITEM_REVEALED`, `ITEM_COPIED`); the vault cannot detect a missing listener |
 | `client_api.item_limits.read.hour` / `.day` | `20` / `60` | Different items one person opens through clients. Exact. Can be changed, not turned off |
+| `client_api.secret_access_rate_limit.enabled` | `false` | 2.11.0: requests of clients that open values count in a budget of their own, per person over all devices, and no longer in `security.secret_access_rate_limit` nor `reveal.rate_limit`, so a busy client never blocks the web pages. Budget rows of a person who stops using a client stay until the daily purge. Exact, in the database with the item limit. Off: they share the web budget |
+| `client_api.secret_access_rate_limit.max_requests` / `.window_seconds` | `60` / `60` | That budget: requests (1 to 10,000) in a sliding window (1 to 3,600 seconds). Every request counts, the same item again too. Spent: `429 rate_limited` with `Retry-After`, `REVEAL_THROTTLED` (window `client_secret_access`) |
 | `client_api.budgets.invalid_token` | `60` | Requests a minute without a valid token, per IPv4 address or IPv6 /64 network |
 | `client_api.budgets.token` | `120` | Requests a minute per session |
 | `client_api.budgets.cache_pool` | `cache.app` | PSR-6 pool shared by all workers (not an array pool) |
 
 A missing service, one that does not implement its interface, or a switch without what it needs fails the build. The
-limits of [`reveal.rate_limit`](#reveal-reveal) and `security.secret_access_rate_limit` count client reveals too.
+limits of [`reveal.rate_limit`](#reveal-reveal) and `security.secret_access_rate_limit` count client reveals too, unless
+`client_api.secret_access_rate_limit` is on: then clients spend neither.
 Behind a proxy set `framework.trusted_proxies`, or every client has the address of the proxy.
 
 `nowo:vault:client-api:purge` deletes the uses older than a day of people who stopped using a client. Run it once a day.

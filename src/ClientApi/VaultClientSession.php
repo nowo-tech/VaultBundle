@@ -45,7 +45,7 @@ final readonly class VaultClientSession
     {
         return $this->contextKey === null
             ? null
-            : new VaultClientOrigin($this->principal->channel, $this->principal->tokenId, $this->contextKey, $this->requestId);
+            : new VaultClientOrigin($this->principal->channel, $this->principal->tokenId, $this->contextKey, $this->requestId, $this->principal->family);
     }
 
     public function call(): VaultClientCall

@@ -57,8 +57,8 @@ final class ClientOriginOnEventsTest extends TestCase
         'VaultFieldRevealCheckEvent', 'VaultFolderAccessCheckEvent', 'VaultFolderChangeEvent', 'VaultGrantChangeEvent',
         'VaultGrantListQueryEvent', 'VaultGrantPolicyCheckEvent', 'VaultHealthAccessCheckEvent', 'VaultItemAccessCheckEvent',
         'VaultItemChangeEvent', 'VaultItemCreateCheckEvent', 'VaultItemListQueryEvent', 'VaultItemListResultEvent',
-        'VaultItemReadOnlyEvent', 'VaultItemRevealedEvent', 'VaultRevealThrottledEvent', 'VaultSearchScopesEvent',
-        'VaultTagChangeEvent',
+        'VaultItemReadOnlyEvent', 'VaultItemRevealedEvent', 'VaultRevealFailedEvent', 'VaultRevealThrottledEvent',
+        'VaultSearchScopesEvent', 'VaultTagChangeEvent',
     ];
 
     /** Events of features no client call reaches. Decide here when you add an event class. */

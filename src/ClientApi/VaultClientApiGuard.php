@@ -42,8 +42,8 @@ use function strlen;
  * the session, scope, context, access policy, feature switch, recent check. Ids and bodies are read only afterwards, so none
  * of these answers says anything about an item.
  *
- * Every refusal of a known person sends one {@see VaultClientDeniedEvent}, except a spent budget. Stateless (FrankenPHP
- * worker mode, kernel reset off): the token is resolved again on every request.
+ * Every refusal of a known person sends one {@see VaultClientDeniedEvent}, except a spent budget; since 2.11.0 a `503
+ * unavailable` too. Stateless (FrankenPHP worker mode, kernel reset off): the token is resolved again on every request.
  *
  * @internal
  */
@@ -131,6 +131,9 @@ final readonly class VaultClientApiGuard
             $this->refuse($session, 403, 'feature_forbidden');
         }
         $reason = $this->checkProblem($this->recentCheck, $session->principal, $request->headers->get(self::CHECK_HEADER));
+        if ($reason === VaultClientDeniedEvent::CHECK_UNAVAILABLE) {
+            $this->refuse($session, 503, 'unavailable', $reason);
+        }
         if ($reason !== null) {
             $this->refuse($session, 403, 'recent_check_required', $reason);
         }
@@ -189,7 +192,7 @@ final readonly class VaultClientApiGuard
     {
         $principal = $session->principal;
         $this->logger?->notice('Vault client API request refused.', ['bundle' => 'nowo_vault', 'action' => 'client_denied', 'user_id' => $principal->userId, 'route' => $session->route, 'error' => $error, 'reason' => $reason ?? $error, 'request_id' => $session->requestId]);
-        $this->tell(new VaultClientDeniedEvent($principal->userId, $principal->tokenId, $principal->channel, $session->route, $session->requestId, $error, $reason ?? $error, $targetId, $session->origin()), VaultEvents::CLIENT_DENIED);
+        $this->tell(new VaultClientDeniedEvent($principal->userId, $principal->tokenId, $principal->channel, $session->route, $session->requestId, $error, $reason ?? $error, $targetId, $session->origin(), $principal->family), VaultEvents::CLIENT_DENIED);
 
         throw new VaultClientApiException($status, $error);
     }
@@ -283,7 +286,8 @@ final readonly class VaultClientApiGuard
     }
 
     /**
-     * Why the check secret is refused, for the application only; null when it is good.
+     * Why the check secret is refused, for the application only; null when it is good. {@see VaultClientDeniedEvent::CHECK_UNAVAILABLE}
+     * when the application's storage failed (503).
      */
     private function checkProblem(VaultClientRecentCheckInterface $checks, VaultClientPrincipal $principal, #[SensitiveParameter] ?string $secret): ?string
     {
@@ -299,7 +303,7 @@ final readonly class VaultClientApiGuard
         } catch (Throwable $exception) {
             $this->logger?->error('Vault recent check failed.', ['bundle' => 'nowo_vault', 'action' => 'client_check_failed', 'user_id' => $principal->userId, 'exception' => $exception::class]);
 
-            throw VaultClientApiException::unavailable();
+            return VaultClientDeniedEvent::CHECK_UNAVAILABLE;
         }
         if (!$check instanceof VaultClientRecentCheck) {
             return VaultClientDeniedEvent::CHECK_UNKNOWN;

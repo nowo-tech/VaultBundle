@@ -162,4 +162,11 @@ final class VaultEvents
      * A client signed out (2.10.0, {@see VaultClientLoggedOutEvent}).
      */
     public const CLIENT_LOGGED_OUT = 'nowo_vault.client_logged_out';
+
+    /**
+     * A reveal, copy, details or attachment download passed every check and then failed (2.11.0,
+     * {@see VaultRevealFailedEvent}): the value could not be decrypted, the audit failed or the client item limit could not
+     * be counted. Nothing was given out.
+     */
+    public const REVEAL_FAILED = 'nowo_vault.reveal_failed';
 }

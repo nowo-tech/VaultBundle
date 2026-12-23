@@ -408,7 +408,8 @@ Listen to `VaultEvents::ITEM_READ_ONLY_RESOLVE` and call `$event->markReadOnly()
 | `ITEM_REVEALED` | A secret field was revealed (web, purpose `reveal`) or a credential returned to the browser extension (purpose `autofill`) |
 | `ITEM_COPIED`, `ITEM_ATTACHMENT_DOWNLOADED` | A field was copied / an attachment downloaded (1.16.0; same `VaultItemRevealedEvent`) |
 | `ITEM_FIELD_REVEAL_CHECK` | Veto one field or the attachment before it leaves (1.16.0) |
-| `REVEAL_THROTTLED` | A reveal hit `reveal.rate_limit` (1.16.0; alert on scraping) |
+| `REVEAL_THROTTLED` | A reveal hit `reveal.rate_limit`, `security.secret_access_rate_limit` or (2.11.0) `client_api.secret_access_rate_limit` (1.16.0; alert on scraping) |
+| `REVEAL_FAILED` | A reveal, copy, details or attachment download passed every check and could not be given out (2.11.0; reason, channel, token family, client origin, ids and field names; never a value) |
 | `CATALOGUE_ACCESS_CHECK` | Grant or deny a scope catalogue (1.16.0) |
 | `HEALTH_ACCESS_CHECK` | Grant or deny a scope health report (1.16.0) |
 | `HEALTH_REPORT_GENERATED` | A health report was produced (1.16.0; actor, owner key, counts only) |
@@ -421,7 +422,7 @@ Listen to `VaultEvents::ITEM_READ_ONLY_RESOLVE` and call `$event->markReadOnly()
 | `ITEM_CHANGED` | Item activity (`VaultItemChangeEvent`: created, updated, trashed, restored, purged, moved; `secretChanged`) |
 | `FOLDER_CHANGED` | Folder activity (`VaultFolderChangeEvent`: created, renamed, trashed, restored, purged; ids only, 1.19.0) |
 | `TAG_CHANGED` | Tag activity (`VaultTagChangeEvent`: created, deleted; ids only, 1.19.0) |
-| `CLIENT_DENIED` | The [client API](#client-api-2100) refused a known person (2.10.0; error, exact reason, route, ids; never a value) |
+| `CLIENT_DENIED` | The [client API](#client-api-2100) refused a known person (2.10.0; error, exact reason, route, ids; never a value); since 2.11.0 also every `503 unavailable`, and `getFamily()` |
 | `CLIENT_LIMIT_REACHED` | A person asked for one item too many through clients (2.10.0; sent for every refused request) |
 | `CLIENT_LOGGED_OUT` | A client signed out (2.10.0); not sent when the application does not say who it was |
 
@@ -914,7 +915,9 @@ one from their own vaults. Items that are only shared through a folder are not i
 
 1. **Whose token it is** (`VaultClientPrincipalResolverInterface`), asked on every request.
 2. **What belongs to a context** (`VaultClientContextPolicyInterface`): the vaults, whether values may be opened there, and
-   whether a colleague's own item may still be opened. The vault checks scope membership and grants again itself.
+   whether a colleague's own item may still be opened. The vault checks scope membership and grants again itself. Since
+   2.11.0 implement `VaultClientSharedContextPolicyInterface` instead, to be asked about colleagues with the context of
+   the request (see below).
 3. **A recent check** (`VaultClientRecentCheckInterface`): a bearer token alone never opens a value. After the person
    proved who they are, on your server, give the client a check secret and store its hash.
 
@@ -982,6 +985,41 @@ documentation says `vault:list`: that name is wrong, the scope for reading is `v
   off: the vault asks for the context itself.
 - Its limit per address counts every request, not only refused tokens. Set it far above the traffic of an office.
 
+**Colleagues in the context of the request (2.11.0).** `mayOpenSharedFrom()` does not say for which context it is asked,
+and a worker-safe service cannot remember the context of the request. Implement `VaultClientSharedContextPolicyInterface`
+on the same service: the vault then asks `mayOpenSharedFromInContext()` with the context key that `vaultsIn()` accepted,
+once per request and owner, in the list and on every item route, and never `mayOpenSharedFrom()`.
+
+```php
+use Nowo\VaultBundle\ClientApi\Contract\VaultClientSharedContextPolicyInterface;
+use Nowo\VaultBundle\ClientApi\Model\VaultClientPrincipal;
+
+final readonly class ClientContexts implements VaultClientSharedContextPolicyInterface
+{
+    // contextsFor() and vaultsIn() as before.
+
+    public function mayOpenSharedFromInContext(VaultClientPrincipal $principal, string $ownerUserId, string $contextKey): bool
+    {
+        // Both people active members of the organization of this context, now.
+        $organization = $this->contexts->organizationOf($contextKey);
+
+        return $organization !== null
+            && $this->members->isActive($organization, $principal->userId)
+            && $this->members->isActive($organization, $ownerUserId);
+    }
+
+    public function mayOpenSharedFrom(VaultClientPrincipal $principal, string $ownerUserId): bool
+    {
+        return false; // never asked once the method above exists
+    }
+}
+```
+
+**The token family (2.11.0).** Pass the family of the session in your token service as the last, optional argument
+of the principal (`new VaultClientPrincipal(..., family: 'vault')`; lower-case letters, digits, `_` and `-`, at most 32).
+The vault only passes it on: `VaultClientDeniedEvent::getFamily()`, `VaultRevealFailedEvent::getFamily()` and
+`VaultClientOrigin::$family` of every event of the call. Without it they are null. Nothing changes on the wire.
+
 Return null only for a token that is not valid: the client then forgets it. An exception answers 500 `server_error`
 without a detail (an HTTP exception keeps its status), and the client keeps its token.
 
@@ -1041,11 +1079,22 @@ A person can open 20 different items an hour and 60 a day, over all devices; ope
 twice. The count is saved before the item is decrypted and is never given back. Over the limit: `429 item_limit` with
 `Retry-After`, and `CLIENT_LIMIT_REACHED`, so you can tell the person. The web pages neither count nor are blocked.
 
+Requests that open values also spend the per-person budgets of `security.secret_access_rate_limit` and
+`reveal.rate_limit`, shared with the web pages. With [`client_api.secret_access_rate_limit`](CONFIGURATION.md#client-api-client_api)
+on (2.11.0), clients have a budget of their own instead of both (60 requests a minute by default), so a busy client never
+blocks the web, nor the web a client.
+It is exact and counted with the item limit: every request counts, the same item again too, and a refused request counts
+in neither. Spent: `429 rate_limited` with `Retry-After`, and `REVEAL_THROTTLED` with the window `client_secret_access`.
+
 ### Answers
 
 - Errors are `{"ok": false, "error": "not_found", "requestId": "…"}`. With 422, `fields` has names and never a value.
 - An unknown id, an id of another context, of somebody else or in the trash: the same 404.
 - Every bad check secret: the same `403 recent_check_required`. `CLIENT_DENIED` tells you the reason.
+- `503 unavailable`: your proof storage, the decryption, the item limit or the audit failed, and nothing was given out.
+  Since 2.11.0 `CLIENT_DENIED` comes with it (error `unavailable`, reason `check_unavailable`, `decryption_failed`,
+  `limit_unavailable` or `audit_failed`, the channel, the session id and the origin with the context), so your security
+  log has a row. A reveal that had passed every check also sends `REVEAL_FAILED`, with the field names and the purpose.
 - A list has only what the person may see now. Pages and `hasMore` are counted over those rows, so neither tells about a
   row your application refuses. No total. Response time still tells: a search that hits one refused row is measurably
   slower. The web list of a scope shows refused items too. A listener is not a way to keep a title secret from members

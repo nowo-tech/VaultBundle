@@ -7,6 +7,7 @@ namespace Nowo\VaultBundle\ClientApi;
 use Nowo\VaultBundle\ClientApi\Contract\VaultClientContextPolicyInterface;
 use Nowo\VaultBundle\ClientApi\Model\VaultClientContext;
 use Nowo\VaultBundle\Enum\VaultItemType;
+use Nowo\VaultBundle\Event\VaultClientDeniedEvent;
 use Nowo\VaultBundle\Event\VaultItemRevealedEvent;
 use Nowo\VaultBundle\Exception\VaultAccessDeniedException;
 use Nowo\VaultBundle\Exception\VaultDecryptionFailedException;
@@ -141,7 +142,7 @@ final readonly class VaultClientApiController
         } catch (VaultAccessDeniedException) {
             $this->guard->refuse($session, 404, 'not_found', null, self::idOrNull($id));
         } catch (VaultDecryptionFailedException) {
-            throw VaultClientApiException::unavailable();
+            $this->guard->refuse($session, 503, 'unavailable', VaultClientDeniedEvent::DECRYPTION_FAILED, self::idOrNull($id));
         }
     }
 
@@ -200,12 +201,14 @@ final readonly class VaultClientApiController
             match ($refused->getReason()) {
                 VaultRevealRefusedException::NOT_REVEALABLE => $this->guard->refuse($session, 404, 'not_found', VaultRevealRefusedException::NOT_REVEALABLE, self::idOrNull($id)),
                 VaultRevealRefusedException::THROTTLED      => throw VaultClientApiException::rateLimited($refused->getRetryAfter()),
-                default                                     => throw VaultClientApiException::unavailable(),
+                default                                     => $this->guard->refuse($session, 503, 'unavailable', VaultClientDeniedEvent::AUDIT_FAILED, self::idOrNull($id)),
             };
         } catch (VaultItemLimitReachedException $limit) {
             throw VaultClientApiException::rateLimited($limit->retryAfter, 'item_limit', ['kind' => $limit->kind]);
-        } catch (VaultDecryptionFailedException|VaultItemLimitUnavailableException) {
-            throw VaultClientApiException::unavailable();
+        } catch (VaultDecryptionFailedException) {
+            $this->guard->refuse($session, 503, 'unavailable', VaultClientDeniedEvent::DECRYPTION_FAILED, self::idOrNull($id));
+        } catch (VaultItemLimitUnavailableException) {
+            $this->guard->refuse($session, 503, 'unavailable', VaultClientDeniedEvent::LIMIT_UNAVAILABLE, self::idOrNull($id));
         }
 
         return self::ok(['field' => $field, 'purpose' => $purpose] + ($answer instanceof HiddenInput ? ['values' => (object) $answer->values()] : ['value' => $answer->get()]));

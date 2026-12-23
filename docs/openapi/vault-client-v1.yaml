@@ -85,7 +85,8 @@ paths:
       summary: The value of one field, or of every field that is not secret
       description: |
         Scopes `vault:read` and `vault:reveal`, and the check secret. The item counts in the person's limit of opened items,
-        also when a later step fails.
+        also when a later step fails. Where the server gives clients a request budget of their own (2.11.0), every request
+        counts there too, the same item again included, and a spent budget is `429 rate_limited` with `Retry-After`.
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { $ref: '#/components/parameters/Context' }

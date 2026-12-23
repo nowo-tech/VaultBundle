@@ -218,12 +218,14 @@ opens. The API makes a theft small, slow, visible and easy to stop; it cannot ma
 | Looking for ids | The order token, scope, context, access, feature, check, body, id; one 404 for everything that cannot be opened, one 403 for every bad check | Small time differences |
 | An id of another organization of the same person | The vault of an item must belong to the context of the request, for filters too, and the owner key is compared again by the service that opens it | |
 | A colleague who left | Scope membership and `mayOpenSharedFrom()` are asked on every request, by list and by id | The web asks only for the grant |
+| A share of one organization shown in the context of another (2.11.0) | With `VaultClientSharedContextPolicyInterface` the question about a colleague carries the context of the request, so the application can require a common membership there | A policy that only implements `mayOpenSharedFrom()` answers without the context: keep `shared` off in your contexts until it has it |
 | Opening everything at once | 20 different items an hour and 60 a day for a person, exact, in the database; a new session or an empty cache changes nothing | A thief picks the best 20 first |
+| A busy client blocking the web pages, or the other way round (2.11.0) | `client_api.secret_access_rate_limit`: a budget of client requests that open values, per person, exact, apart from the web ones (`security.secret_access_rate_limit` and `reveal.rate_limit`, which clients then do not spend) | Off by default: clients and the web share both web budgets |
 | Counting or searching what a listener refuses | Pages and `hasMore` are counted over visible rows only; folders and tags do not change with a refusal; a request looks at 10,000 rows at most | Response time still tells: a search that hits one refused row is measurably slower. The web list of a scope shows refused items too. A listener is not a way to keep a title secret from members with a baseline. A folder or tag name of a scope is shown to every member with a baseline, as on the web |
 | Keeping the server busy with lists | 120 requests a minute for each session; a request looks at 10,000 rows at most, and has few of them in memory at once | Only the number of requests is limited, not their cost: a late page, or a search with many refused rows, reads everything before it (some tenths of a second for 1,000 rows, 2 to 6 seconds for 10,000) |
 | A path written in another way (`/api/vault/%761/me`), an import with a prefix | Headers, profiler and error format follow the decoded path and the matched route | |
 | A value in a cache, log, dump or trace | `no-store`; the profiler is off; values are kept out of dumps and arguments; errors are codes | Memory of the process |
-| A failure half way | Limit, decryption or audit fails: 503 and no value. One of your listeners fails: 500 and no value. An item counted before the failure stays counted | |
+| A failure half way | Limit, decryption or audit fails: 503 and no value. One of your listeners fails: 500 and no value. An item counted before the failure stays counted. Since 2.11.0 every 503 of a known person sends `CLIENT_DENIED` with the reason and the origin, and a reveal that passed every check sends `REVEAL_FAILED` (on the web too, channel `web`) | |
 | Guessing tokens | 60 invalid tokens a minute per address. A valid token never spends or meets that budget, except to sign out where the vault is closed and nobody is named | |
 
 There is no CORS header and no cookie: a page of another origin cannot use the API, and a session cookie changes nothing.
@@ -265,6 +267,7 @@ The bundle logs through the injected `Psr\Log\LoggerInterface` (`logger` service
 | Field revealed / copied / attachment downloaded (1.16.0) | info | `user_id`, `item_id`, `field`, `purpose`, `channel` |
 | Reveal throttled (1.16.0) | warning | `user_id`, `item_id`, `window` |
 | Reveal refused: audit listener failed (1.16.0) | error | `user_id`, `item_id`, exception **class** |
+| A listener of a failed reveal failed (2.11.0) | error | `reason`, exception **class** |
 | Health report generated (1.16.0) | info | `user_id`, `owner`, `examined`, `weak`, `reused`, `old`, `breached` |
 | Export refused (1.16.0) | notice | `user_id`, `reason` code (`invalid_request`, `reauth_missing`, `reauth_stale`, `primary_factor_missing`, `mfa_missing`, `session_mismatch`, `reauth_replayed`, `too_large`, `cooldown`, `decrypt_failed`, `audit_failed`, `busy`) |
 | Items exported (1.16.0) | info | `user_id`, `count`, `format` |
@@ -272,6 +275,7 @@ The bundle logs through the injected `Psr\Log\LoggerInterface` (`logger` service
 | Personal data erased (1.16.0) | info | `user_id`, counts per step |
 | Client API request refused (2.10.0) | notice | `user_id`, `route`, `error`, `reason`, `request_id` |
 | Client item limit reached / could not be counted (2.10.0) | warning / error | `user_id`, `kind`, `window` / exception **class** |
+| Client budget spent (2.11.0, `client_api.secret_access_rate_limit`) | warning | `user_id`, `item_id`, `window` (`client_secret_access`) |
 | Client recent check failed, or a listener of a client event failed (2.10.0) | error | `user_id` / exception **class** |
 | Item / folder purged | info | `item_id` / `folder_id` |
 | Runtime configuration updated / reset | notice | changed top-level **keys** and `encryption_key_change` (bool) — never the values |

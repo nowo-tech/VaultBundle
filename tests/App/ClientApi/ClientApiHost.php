@@ -26,7 +26,7 @@ use function in_array;
 /**
  * The four client API ports of a test application, in memory.
  */
-final class ClientApiHost implements VaultClientContextPolicyInterface, VaultClientPrincipalResolverInterface, VaultClientRecentCheckInterface, VaultClientTokenRevokerInterface
+class ClientApiHost implements VaultClientContextPolicyInterface, VaultClientPrincipalResolverInterface, VaultClientRecentCheckInterface, VaultClientTokenRevokerInterface
 {
     /** @var array<string, VaultClientPrincipal> bearer token => session */
     public array $sessions = [];
@@ -55,7 +55,7 @@ final class ClientApiHost implements VaultClientContextPolicyInterface, VaultCli
 
     public bool $checksFail = false;
 
-    private string $context = '';
+    protected string $context = '';
 
     public function resolve(#[SensitiveParameter] string $bearerToken, VaultClientRequest $request): ?VaultClientPrincipal
     {
