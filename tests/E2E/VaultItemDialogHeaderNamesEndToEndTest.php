@@ -25,6 +25,9 @@ final class VaultItemDialogHeaderNamesEndToEndTest extends WebTestCase
 
     private const MOUNT = '/projects/7/vault';
 
+    /** Placeholder secret values of the test items (never a credential). */
+    private const FIXTURE = 'not-a-secret-fixture'; // ggignore: test placeholder, not a credential
+
     private const BEACON = ['HTTP_X_BEACON_DIALOG' => '1', 'HTTP_ACCEPT' => 'text/html'];
 
     protected static function getKernelClass(): string
@@ -50,7 +53,7 @@ final class VaultItemDialogHeaderNamesEndToEndTest extends WebTestCase
         $alice                                                                   = $this->createUser('alice@example.com');
         TestScopeAccessResolver::$members[(string) $alice->getId()]['project-7'] = new VaultScopeAccess(VaultPermission::Admin, true, true, true);
         $client->loginUser($alice);
-        $item = $this->createItem($alice, 'Mail', VaultItemType::Login, ['password' => 'not-a-secret-fixture-1']);
+        $item = $this->createItem($alice, 'Mail', VaultItemType::Login, ['password' => self::FIXTURE . '-1']);
 
         foreach (['/tools/vault/items/new/login', '/tools/vault/items/' . $item->getId() . '/edit', '/tools/vault/items/' . $item->getId(), self::MOUNT . '/items/new/login'] as $url) {
             $crawler = $client->request('GET', $url, server: self::BEACON);
