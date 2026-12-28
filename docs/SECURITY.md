@@ -63,6 +63,15 @@ Default: **creator-only**. Extend via:
 
 Since 1.15.2 no decrypted secret reaches the item HTML. Secret fields per type: login `password`, `note`; secure note `content`, `note`; card `cardNumber`, `cvv`, `cardPin`, `note`; contact `note`; identity documents `documentNumber`, `note`. They render empty (placeholder "stored value hidden"); an empty submit keeps the stored value, **Clear stored values** empties it. A value is returned only by `POST <item_reveal>` (`/tools/vault/items/{id}/reveal/{field}`): CSRF token `vault_reveal_<item id>` in `X-CSRF-Token`, View access on the item, a secret field of the item type (anything else 404), `security.secret_access_rate_limit` per user, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`. Each reveal dispatches `VaultEvents::ITEM_REVEALED` (ids, field names, channel; never the value); the browser extension `/logins` dispatches it once per returned credential (channel `extension`) and shares the same per-user budget (one bucket for both channels; one `/logins` call is one unit, whatever the number of credentials it returns). The bucket is keyed by user id, or by user identifier when the user object has no id. The limit is best effort: it needs a cache pool shared by all workers and persistent, and concurrent requests can slightly exceed it. Every bundle response carries `Cache-Control: no-store, private`, `Pragma: no-cache` and `X-Content-Type-Options: nosniff`.
 
+Browser autofill and password managers (2.12.0): the item form and its descriptive fields carry `autocomplete="off"`
+(they describe someone else's account, not the signed-in user). `password`, `cvv` and `cardPin` carry
+`autocomplete="new-password"`, because Chrome ignores `off` on password fields and would otherwise fill the user's own
+login for this site into a stored item, or offer to save a stored item as this site's password. Every secret field and the
+username carry `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`. The secret text
+fields (`secureNote`, `cardNumber`, `documentNumber`, `note`) carry `spellcheck="false"`, `autocapitalize="none"` and
+`autocorrect="off"`, so an enhanced (cloud) spellchecker never receives a secret. These are hints: a browser or an
+extension may still ignore them.
+
 Sharing fails closed: without a `GRANT_LIST_QUERY` listener listing grantees nobody can be granted (`security.allow_unlisted_grantees: true` restores the unsafe free-text form). `security.deny_status: 404` hides whether an item or folder exists from users without access.
 
 ## Scope vaults and temporary grants (1.16.0)

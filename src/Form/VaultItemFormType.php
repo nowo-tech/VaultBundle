@@ -61,6 +61,36 @@ final class VaultItemFormType extends AbstractType
     ];
 
     /**
+     * 2.12.0: hint of the descriptive fields. They describe someone else's account, not the signed-in user, so the
+     * browser must not fill them from the user's own autofill data.
+     */
+    public const HINT_OFF = ['autocomplete' => 'off'];
+
+    /**
+     * 2.12.0: hint of the password-type secret fields (password, cvv, cardPin). Chrome ignores `off` on password
+     * fields and would fill the user's own login for this site; `new-password` stops that.
+     */
+    public const HINT_NEW_PASSWORD = ['autocomplete' => 'new-password'];
+
+    /** 2.12.0: password-manager ignore attributes on every secret and username input (1Password, LastPass, Bitwarden, Dashlane). */
+    public const MANAGER_IGNORE = [
+        'data-1p-ignore' => 'true',
+        'data-lpignore'  => 'true',
+        'data-bwignore'  => 'true',
+        'data-form-type' => 'other',
+    ];
+
+    /** 2.12.0: no spellcheck, capitalisation or autocorrect on secret text fields (no cloud spellcheck of a secret). */
+    public const NO_TEXT_ASSIST = [
+        'spellcheck'     => 'false',
+        'autocapitalize' => 'none',
+        'autocorrect'    => 'off',
+    ];
+
+    /** 2.12.0: attributes of the form tag. */
+    public const FORM_ATTRIBUTES = ['autocomplete' => 'off'];
+
+    /**
      * Creates the form type with the runtime configuration provider and the translator.
      */
     /**
@@ -87,18 +117,22 @@ final class VaultItemFormType extends AbstractType
         $secret = static fn (string $payloadKey, array $extra = []): array => in_array($payloadKey, $storedSecrets, true)
             ? array_merge_recursive($extra, ['attr' => ['placeholder' => 'vault.form.secret_stored_placeholder', 'data-vault-secret-field' => $payloadKey]])
             : $extra;
+        // 2.12.0: autocomplete / password-manager / text-assist hints (page and dialog get the same attributes).
+        $off       = static fn (array $extra = []): array => array_merge_recursive($extra, ['attr' => self::HINT_OFF]);
+        $secretTxt = static fn (array $extra = []): array => array_merge_recursive($extra, ['attr' => self::HINT_OFF + self::MANAGER_IGNORE + self::NO_TEXT_ASSIST]);
+        $secretPwd = static fn (array $extra = []): array => array_merge_recursive($extra, ['attr' => self::HINT_NEW_PASSWORD + self::MANAGER_IGNORE]);
 
-        $this->withBuilder($builder, function () use ($optional, $options, $secret): void {
-            $this->addTextField('title', array_merge([
+        $this->withBuilder($builder, function () use ($optional, $options, $secret, $off, $secretTxt, $secretPwd): void {
+            $this->addTextField('title', $off(array_merge([
                 'constraints' => [new NotBlank()],
                 'label'       => 'vault.form.title',
                 // An empty title reaches NotBlank (422) instead of a null on the string property (500).
                 'empty_data' => '',
-            ], $options['scope_item'] ? ['help' => 'vault.form.title_scope_help'] : []));
-            $this->addTextField('username', $optional(['label' => 'vault.form.username']));
+            ], $options['scope_item'] ? ['help' => 'vault.form.title_scope_help'] : [])));
+            $this->addTextField('username', $optional(['label' => 'vault.form.username', 'attr' => self::HINT_OFF + self::MANAGER_IGNORE]));
             $this->addTypedField('websites', CollectionType::class, [
                 'entry_type'     => TextType::class,
-                'entry_options'  => $optional(['label' => false]),
+                'entry_options'  => $optional(['label' => false, 'attr' => self::HINT_OFF]),
                 'allow_add'      => true,
                 'allow_delete'   => true,
                 'required'       => false,
@@ -106,43 +140,43 @@ final class VaultItemFormType extends AbstractType
                 'label'          => 'vault.form.websites',
                 'prototype_name' => '__website__',
             ]);
-            $this->addTextareaField('secureNote', $optional($secret('content', [
+            $this->addTextareaField('secureNote', $optional($secretTxt($secret('content', [
                 'label' => 'vault.form.secure_note',
                 'attr'  => ['rows' => 6],
-            ])));
-            $this->addTextField('cardholderName', $optional(['label' => 'vault.form.cardholder']));
-            $this->addTextField('cardNumber', $optional($secret('cardNumber', ['label' => 'vault.form.card_number', 'attr' => ['autocomplete' => 'off']])));
-            $this->addTextField('expiry', $optional(['label' => 'vault.form.expiry']));
-            $this->addPasswordField('cvv', $optional($secret('cvv', [
+            ]))));
+            $this->addTextField('cardholderName', $optional($off(['label' => 'vault.form.cardholder'])));
+            $this->addTextField('cardNumber', $optional($secretTxt($secret('cardNumber', ['label' => 'vault.form.card_number']))));
+            $this->addTextField('expiry', $optional($off(['label' => 'vault.form.expiry'])));
+            $this->addPasswordField('cvv', $optional($secretPwd($secret('cvv', [
                 'label'        => 'vault.form.cvv',
                 'always_empty' => true,
-            ])));
-            $this->addPasswordField('cardPin', $optional($secret('cardPin', [ // ggignore: form field name, not a credential
+            ]))));
+            $this->addPasswordField('cardPin', $optional($secretPwd($secret('cardPin', [ // ggignore: form field name, not a credential
                 'label'        => 'vault.form.card_pin',
                 'always_empty' => true,
-            ])));
-            $this->addTextField('fullName', $optional(['label' => 'vault.form.full_name']));
-            $this->addTextField('email', $optional(['label' => 'vault.form.email']));
-            $this->addTextField('phone', $optional(['label' => 'vault.form.phone']));
-            $this->addTextField('addressLine1', $optional(['label' => 'vault.form.address1']));
-            $this->addTextField('addressLine2', $optional(['label' => 'vault.form.address2']));
-            $this->addTextField('city', $optional(['label' => 'vault.form.city']));
-            $this->addTextField('state', $optional(['label' => 'vault.form.state']));
-            $this->addTextField('postalCode', $optional(['label' => 'vault.form.postal_code']));
-            $this->addTextField('country', $optional(['label' => 'vault.form.country']));
-            $this->addTextField('documentNumber', $optional($secret('documentNumber', ['label' => 'vault.form.document_number', 'attr' => ['autocomplete' => 'off']])));
-            $this->addTextField('issuedBy', $optional(['label' => 'vault.form.issued_by']));
-            $this->addTextField('issuedDate', $optional(['label' => 'vault.form.issued_date']));
-            $this->addTextField('expiryDate', $optional(['label' => 'vault.form.expiry_date']));
-            $this->addTextareaField('note', $optional($secret('note', [
+            ]))));
+            $this->addTextField('fullName', $optional($off(['label' => 'vault.form.full_name'])));
+            $this->addTextField('email', $optional($off(['label' => 'vault.form.email'])));
+            $this->addTextField('phone', $optional($off(['label' => 'vault.form.phone'])));
+            $this->addTextField('addressLine1', $optional($off(['label' => 'vault.form.address1'])));
+            $this->addTextField('addressLine2', $optional($off(['label' => 'vault.form.address2'])));
+            $this->addTextField('city', $optional($off(['label' => 'vault.form.city'])));
+            $this->addTextField('state', $optional($off(['label' => 'vault.form.state'])));
+            $this->addTextField('postalCode', $optional($off(['label' => 'vault.form.postal_code'])));
+            $this->addTextField('country', $optional($off(['label' => 'vault.form.country'])));
+            $this->addTextField('documentNumber', $optional($secretTxt($secret('documentNumber', ['label' => 'vault.form.document_number']))));
+            $this->addTextField('issuedBy', $optional($off(['label' => 'vault.form.issued_by'])));
+            $this->addTextField('issuedDate', $optional($off(['label' => 'vault.form.issued_date'])));
+            $this->addTextField('expiryDate', $optional($off(['label' => 'vault.form.expiry_date'])));
+            $this->addTextareaField('note', $optional($secretTxt($secret('note', [
                 'label' => 'vault.form.note',
                 'attr'  => ['rows' => 3],
-            ])));
+            ]))));
 
             $this->addTagsField($optional);
             // 1.16.0: the owner's password policy, when it is enforced on save (an empty value keeps the stored one).
             $policy = $options['password_policy'];
-            $this->addItemPasswordField(array_merge_recursive($secret('password'), $policy instanceof VaultPasswordPolicy && $policy->enforceOnSave ? ['constraints' => [new VaultPasswordPolicyConstraint($policy)]] : []), (bool) $options['strength_meter']);
+            $this->addItemPasswordField(array_merge_recursive($secretPwd($secret('password')), $policy instanceof VaultPasswordPolicy && $policy->enforceOnSave ? ['constraints' => [new VaultPasswordPolicyConstraint($policy)]] : []), (bool) $options['strength_meter']);
 
             $this->addTypedField('folder', EntityType::class, [
                 'class'        => VaultFolder::class,
@@ -228,7 +262,7 @@ final class VaultItemFormType extends AbstractType
 
         $this->addTypedField('tags', CollectionType::class, [
             'entry_type'     => TextType::class,
-            'entry_options'  => $optional(['label' => false]),
+            'entry_options'  => $optional(['label' => false, 'attr' => self::HINT_OFF]),
             'allow_add'      => true,
             'allow_delete'   => true,
             'required'       => false,
@@ -312,7 +346,9 @@ final class VaultItemFormType extends AbstractType
         $resolver->setDefaults([
             'data_class'         => VaultItemFormData::class,
             'translation_domain' => 'NowoVaultBundle',
-            'folders'            => [],
+            // 2.12.0: no browser autofill on the item form (the page and the dialog print page.formAttributes, which carry the same).
+            'attr'    => self::FORM_ATTRIBUTES,
+            'folders' => [],
             // Secret payload keys holding a stored value (placeholder + reveal hook), see VaultItemFormData.
             'stored_secret_fields' => [],
             // Edit form only: offer the "clear stored values" choices.

@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 2.12.0](#to-2120)
 - [To 2.11.0](#to-2110)
 - [To 2.10.0](#to-2100)
 - [To 2.9.0](#to-290)
@@ -109,6 +110,34 @@
 - [To 1.4.0](#to-140)
   - [Twig Extra Bundle (REQ-TWIG-004)](#twig-extra-bundle-req-twig-004)
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
+
+## To 2.12.0
+
+From **2.11.x**:
+
+```bash
+composer update nowo-tech/vault-bundle
+```
+
+No configuration change and no migration.
+
+**New attributes on the item form (page included).** `VaultItemFormType` now adds browser hints to its fields, so the
+browser does not fill the user's own login for this site into a stored item, nor offer to save a stored item as this
+site's password:
+
+- the form tag: `autocomplete="off"` (the form type's default `attr`, and `page.formAttributes` of
+  `VaultPageFactory::itemForm()`);
+- `title`, `username`, the website and tag entries, the card, contact and document fields and `note`:
+  `autocomplete="off"`;
+- `password`, `cvv`, `cardPin`: `autocomplete="new-password"` (Chrome ignores `off` on password fields);
+- every secret field and `username`: `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore`,
+  `data-form-type="other"`;
+- `secureNote`, `cardNumber`, `documentNumber`, `note`: `spellcheck="false"`, `autocapitalize="none"`,
+  `autocorrect="off"`.
+
+If you override `item_form.html.twig` and pass your own `attr` to `form_widget()` / `form_start()`, merge the field's
+`vars.attr` (as the bundle template now does for the website and tag entries), or the hints are lost. A test that
+compares the item form HTML byte for byte must be updated.
 
 ## To 2.11.0
 

@@ -172,6 +172,67 @@ final class VaultFormTypesIntegrationTest extends KernelTestCase
         self::assertSame('vault_item_form[title]', $view->children['title']->vars['full_name']);
     }
 
+    /**
+     * 2.12.0: autocomplete, password-manager and text-assist hints per field, with and without stored secrets.
+     */
+    public function testItemFormCarriesAutocompleteAndManagerHints(): void
+    {
+        foreach ([[], ['password', 'cvv', 'cardPin', 'content', 'cardNumber', 'documentNumber', 'note']] as $stored) {
+            $view = $this->formFactory->create(VaultItemFormType::class, new VaultItemFormData(), [
+                'csrf_protection'      => false,
+                'stored_secret_fields' => $stored,
+                'strength_meter'       => false,
+            ])->createView();
+
+            self::assertSame('off', $view->vars['attr']['autocomplete'] ?? null);
+
+            foreach (['password', 'cvv', 'cardPin'] as $name) {
+                $attr = $view->children[$name]->vars['attr'];
+                self::assertSame('new-password', $attr['autocomplete'] ?? null, $name);
+                foreach (VaultItemFormType::MANAGER_IGNORE as $key => $value) {
+                    self::assertSame($value, $attr[$key] ?? null, $name . ' ' . $key);
+                }
+                self::assertArrayNotHasKey('spellcheck', $attr, $name);
+            }
+
+            foreach (['secureNote', 'cardNumber', 'documentNumber', 'note'] as $name) {
+                $attr = $view->children[$name]->vars['attr'];
+                self::assertSame('off', $attr['autocomplete'] ?? null, $name);
+                foreach (VaultItemFormType::MANAGER_IGNORE + VaultItemFormType::NO_TEXT_ASSIST as $key => $value) {
+                    self::assertSame($value, $attr[$key] ?? null, $name . ' ' . $key);
+                }
+            }
+
+            $username = $view->children['username']->vars['attr'];
+            self::assertSame('off', $username['autocomplete'] ?? null);
+            self::assertSame('true', $username['data-1p-ignore'] ?? null);
+            self::assertArrayNotHasKey('spellcheck', $username);
+
+            foreach (['title', 'cardholderName', 'expiry', 'fullName', 'email', 'phone', 'addressLine1', 'addressLine2', 'city', 'state', 'postalCode', 'country', 'issuedBy', 'issuedDate', 'expiryDate'] as $name) {
+                $attr = $view->children[$name]->vars['attr'];
+                self::assertSame('off', $attr['autocomplete'] ?? null, $name);
+                self::assertArrayNotHasKey('data-1p-ignore', $attr, $name);
+            }
+
+            self::assertSame('off', $view->children['websites']->vars['prototype']->vars['attr']['autocomplete'] ?? null);
+            self::assertSame('off', $view->children['tags']->vars['prototype']->vars['attr']['autocomplete'] ?? null);
+        }
+    }
+
+    public function testItemFormKeepsStoredSecretAttributesNextToTheHints(): void
+    {
+        $view = $this->formFactory->create(VaultItemFormType::class, new VaultItemFormData(), [
+            'csrf_protection'      => false,
+            'stored_secret_fields' => ['cardNumber', 'password'],
+            'strength_meter'       => false,
+        ])->createView();
+
+        self::assertSame('cardNumber', $view->children['cardNumber']->vars['attr']['data-vault-secret-field'] ?? null);
+        self::assertSame('vault.form.secret_stored_placeholder', $view->children['cardNumber']->vars['attr']['placeholder'] ?? null);
+        self::assertSame('password', $view->children['password']->vars['attr']['data-vault-secret-field'] ?? null);
+        self::assertSame('new-password', $view->children['password']->vars['attr']['autocomplete'] ?? null);
+    }
+
     public function testItemFormTagListenerIgnoresArrayData(): void
     {
         $form = $this->formFactory->create(VaultItemFormType::class, null, ['csrf_protection' => false, 'data_class' => null]);

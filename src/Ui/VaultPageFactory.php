@@ -26,6 +26,7 @@ use Nowo\VaultBundle\Entity\VaultItem;
 use Nowo\VaultBundle\Entity\VaultTag;
 use Nowo\VaultBundle\Enum\VaultItemType;
 use Nowo\VaultBundle\Enum\VaultPermission;
+use Nowo\VaultBundle\Form\VaultItemFormType;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -448,7 +449,8 @@ final readonly class VaultPageFactory
             attributes: ['data-testid' => 'vault-item-form'],
             formThemes: $formThemes,
             formTag: !$readOnly,
-            formAttributes: ['class' => 'vault-form', 'data-vault-item-form' => $type->value, 'data-vault-readonly' => '0'],
+            // 2.12.0: autocomplete off on the form tag (VaultItemFormType::FORM_ATTRIBUTES).
+            formAttributes: ['class' => 'vault-form', 'data-vault-item-form' => $type->value, 'data-vault-readonly' => '0'] + VaultItemFormType::FORM_ATTRIBUTES,
         );
     }
 

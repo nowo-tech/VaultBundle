@@ -75,6 +75,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Item form fields now carry autocomplete and password-manager hints. The form tag and the descriptive fields have
+  `autocomplete="off"`; `password`, `cvv` and `cardPin` have `autocomplete="new-password"`; every secret field and the
+  username carry the ignore attributes of the common password managers (`data-1p-ignore`, `data-lpignore`,
+  `data-bwignore`, `data-form-type="other"`); the secret text fields (`secureNote`, `cardNumber`, `documentNumber`,
+  `note`) have `spellcheck="false"`, `autocapitalize="none"` and `autocorrect="off"`. The constants live on
+  `VaultItemFormType` (`HINT_OFF`, `HINT_NEW_PASSWORD`, `MANAGER_IGNORE`, `NO_TEXT_ASSIST`, `FORM_ATTRIBUTES`). See
+  [SECURITY](SECURITY.md#secret-fields) and [UPGRADING](UPGRADING.md#to-2120).
+
 ## [2.11.0] - 2026-12-23
 
 ### Added

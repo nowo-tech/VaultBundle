@@ -63,6 +63,9 @@ final class VaultItemFormTypeOptionalBundlesIntegrationTest extends KernelTestCa
         self::assertSame('input', $password->getOption('generator_mode'));
         self::assertTrue($password->getOption('use_password_toggle'));
         self::assertNull($password->getOption('ui_translation_domain'));
+        // 2.12.0: the strength widget keeps the password-manager hints.
+        self::assertSame('new-password', $password->getOption('attr')['autocomplete'] ?? null);
+        self::assertSame('true', $password->getOption('attr')['data-1p-ignore'] ?? null);
 
         $constraint = $password->getOption('constraints')[0];
         self::assertInstanceOf(PasswordStrength::class, $constraint);

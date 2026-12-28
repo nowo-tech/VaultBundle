@@ -36,7 +36,7 @@
     {% set _read_only = readOnly|default(false) %}
     {% set _input = nowo_ui_class('input', _b) %}
     {% if not page.formTag %}
-        {{ form_start(form, {attr: {class: 'vault-form', 'data-vault-item-form': itemType.value, 'data-vault-readonly': '1'}}) }}
+        {{ form_start(form, {attr: {class: 'vault-form', 'data-vault-item-form': itemType.value, 'data-vault-readonly': '1', autocomplete: 'off'}}) }}
     {% endif %}
     {% set _attachment = item is not null and hasAttachment|default(false) and routes.item_attachment is defined %}
     {% if item is not null and (revealFields|default([]) is not empty or _attachment) and routes.item_reveal is defined %}
@@ -85,7 +85,7 @@
             {{ form_label(form.websites) }}
             {% for websiteField in form.websites %}
                 <div class="vault-collection__entry">
-                    {{ form_widget(websiteField, {attr: {class: _input, placeholder: 'vault.form.website_placeholder'}}) }}
+                    {{ form_widget(websiteField, {attr: websiteField.vars.attr|merge({class: _input, placeholder: 'vault.form.website_placeholder'})}) }}
                     {{ form_errors(websiteField) }}
                 </div>
             {% endfor %}
@@ -144,7 +144,7 @@
             {{ form_label(form.tags) }}
             {% for tagField in form.tags %}
                 <div class="vault-collection__entry">
-                    {{ form_widget(tagField, {attr: {class: _input, placeholder: 'vault.form.tag_placeholder'}}) }}
+                    {{ form_widget(tagField, {attr: tagField.vars.attr|merge({class: _input, placeholder: 'vault.form.tag_placeholder'})}) }}
                     {{ form_errors(tagField) }}
                 </div>
             {% endfor %}
