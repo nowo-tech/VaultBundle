@@ -414,7 +414,8 @@ How it works:
   and the page otherwise. This does not depend on `item_form_dialog`: only a client that sends the header gets it.
 - An invalid submit is `422` with the fragment again (field errors, root errors such as a bad CSRF token or an
   `ITEM_CREATE_CHECK` refusal). A save is `204` + `X-Nowo-Redirect: <list path>` (the configured name); the success flash
-  shows on the page the dialog navigates to. The page keeps its `303`.
+  shows on the page the dialog navigates to. The page keeps its `303`. When the list URL is another origin (a mount
+  route with a host or scheme requirement), the dialog goes to the vault index instead.
 - An edit conflict (`VAULT_ITEM_CHANGED`) inside the dialog is `422` with the message as a root form error, the current
   item and a new edit token (no flash); the page keeps `409` + flash. `X-Error-Code` is set in both.
 - A lock conflict or a duplicate tag (`VaultConflictListener`, 409 / 503) leaves what the user typed and shows UiKit's
