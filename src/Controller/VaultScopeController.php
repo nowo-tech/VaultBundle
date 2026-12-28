@@ -23,6 +23,7 @@ use Nowo\VaultBundle\Form\VaultActionType;
 use Nowo\VaultBundle\Form\VaultFolderCreateType;
 use Nowo\VaultBundle\Form\VaultItemFormType;
 use Nowo\VaultBundle\Form\VaultItemSearchType;
+use Nowo\VaultBundle\Internal\VaultSaveRedirect;
 use Nowo\VaultBundle\Port\VaultAccessCheckerGate;
 use Nowo\VaultBundle\Port\VaultHealthReporterGate;
 use Nowo\VaultBundle\Routing\VaultRouteLoader;
@@ -310,7 +311,7 @@ final class VaultScopeController extends AbstractController
                 $this->addFlash('success', $this->translator->trans('vault.flash.item_created', [], 'NowoVaultBundle'));
 
                 // 2.12.0: 303 for the page, 204 + X-Nowo-Redirect for a dialog; the URL is generated, never read from the request.
-                return $this->dialog()->redirect($this->scopeUrl('scope_items', $scope, $data->folder instanceof VaultFolder ? ['folder' => $data->folder->getId()] : []), Response::HTTP_SEE_OTHER, $request);
+                return VaultSaveRedirect::after($this->dialog(), $request, $this->scopeUrl('scope_items', $scope, $data->folder instanceof VaultFolder ? ['folder' => $data->folder->getId()] : []), $this->generateUrl($this->routes()['index']['name']));
             } catch (VaultItemCreateDeniedException) {
                 // 2.5.0: ITEM_CREATE_CHECK refused it (e.g. the plan's item limit): the form again, 422, nothing saved.
                 $form->addError(new FormError($this->translator->trans('vault.flash.item_create_denied', [], 'NowoVaultBundle')));
