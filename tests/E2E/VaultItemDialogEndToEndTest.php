@@ -51,6 +51,9 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
 
     private const SCOPE = 'project-7';
 
+    /** Placeholder secret values of the test items (never a credential). */
+    private const FIXTURE = 'not-a-secret-fixture'; // ggignore: test placeholder, not a credential
+
     private const MOUNT = '/projects/7/vault';
 
     private const DIALOG = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_ACCEPT' => 'text/html'];
@@ -131,7 +134,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
     public function testEditAndViewFragments(): void
     {
         [$client, $alice] = $this->loggedIn();
-        $item             = $this->createItem($alice, 'Mail', VaultItemType::Login, ['password' => 'not-a-secret-fixture-1']);
+        $item             = $this->createItem($alice, 'Mail', VaultItemType::Login, ['password' => self::FIXTURE . '-1']);
 
         $crawler = $client->request('GET', '/tools/vault/items/' . $item->getId() . '/edit', server: self::DIALOG);
         self::assertResponseIsSuccessful();
@@ -148,7 +151,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
         self::assertResponseHeaderSame('X-Nowo-Redirect', '/tools/vault/items');
         $this->assertDialogHeaders($client);
         self::assertSame('Mail 2', $this->findItem($item->getId())?->getTitle());
-        self::assertSame('not-a-secret-fixture-1', $this->payloadOf($item->getId())['password'] ?? null, 'an empty secret keeps the stored value');
+        self::assertSame(self::FIXTURE . '-1', $this->payloadOf($item->getId())['password'] ?? null, 'an empty secret keeps the stored value');
 
         // View: read-only fragment, no form tag, Close only.
         $crawler = $client->request('GET', '/tools/vault/items/' . $item->getId(), server: self::DIALOG);
@@ -161,11 +164,11 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
     public function testAnEditConflictInADialogIs422WithARootErrorAndANewTokenAndNoFlash(): void
     {
         [$client, $alice] = $this->loggedIn();
-        $item             = $this->createItem($alice, 'Mail', VaultItemType::Login, ['username' => 'old', 'password' => 'not-a-secret-fixture-1']);
+        $item             = $this->createItem($alice, 'Mail', VaultItemType::Login, ['username' => 'old', 'password' => self::FIXTURE . '-1']);
 
         $stale    = $client->request('GET', '/tools/vault/items/' . $item->getId() . '/edit', server: self::DIALOG);
         $oldToken = $stale->filterXPath('//input[@name="vault_item_form[editToken]"]')->attr('value');
-        $this->saveAsSomeoneElse($item->getId(), ['username' => 'old', 'password' => 'not-a-secret-fixture-2']);
+        $this->saveAsSomeoneElse($item->getId(), ['username' => 'old', 'password' => self::FIXTURE . '-2']);
 
         $form    = $this->dialogForm($stale, ['vault_item_form[title]' => 'Mail (stale)']);
         $crawler = $client->request('POST', '/tools/vault/items/' . $item->getId() . '/edit', $form->getPhpValues(), server: self::DIALOG);
@@ -184,7 +187,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
 
         // The page keeps 409 + flash.
         $stale = $client->request('GET', '/tools/vault/items/' . $item->getId() . '/edit');
-        $this->saveAsSomeoneElse($item->getId(), ['username' => 'old', 'password' => 'not-a-secret-fixture-3']);
+        $this->saveAsSomeoneElse($item->getId(), ['username' => 'old', 'password' => self::FIXTURE . '-3']);
         $client->submit($stale->filterXPath('//form[.//input[@name="vault_item_form[title]"]]')->form(['vault_item_form[title]' => 'Mail (stale page)']));
         self::assertResponseStatusCodeSame(Response::HTTP_CONFLICT);
         self::assertResponseHeaderSame('X-Error-Code', VaultItemChangedException::CODE);
@@ -227,7 +230,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
         $bob              = $this->createUser('bob@example.com');
         // A read grant opens the item with View (the read-only fragment); the edit route renders it read-only when the
         // host marks the item read-only (ReadOnlyTitleSubscriber) and refuses a submission.
-        $item = $this->createItem($alice, ReadOnlyTitleSubscriber::PREFIX . 'Shared', VaultItemType::Login, ['password' => 'not-a-secret-fixture-1']);
+        $item = $this->createItem($alice, ReadOnlyTitleSubscriber::PREFIX . 'Shared', VaultItemType::Login, ['password' => self::FIXTURE . '-1']);
         GrantSeeder::grant(self::getContainer()->get(VaultGrantService::class), VaultResourceType::Item, $item->getId(), GranteeType::User, (string) $bob->getId(), VaultPermission::Read, $this->managed($alice));
         $client->loginUser($bob);
 
@@ -235,7 +238,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
             $crawler = $client->request('GET', '/tools/vault/items/' . $item->getId() . $suffix, server: self::DIALOG);
             self::assertResponseIsSuccessful($suffix);
             $this->assertFragment($client, $crawler, form: false);
-            self::assertStringNotContainsString('not-a-secret-fixture-1', (string) $client->getResponse()->getContent());
+            self::assertStringNotContainsString(self::FIXTURE . '-1', (string) $client->getResponse()->getContent());
         }
 
         $client->request('POST', '/tools/vault/items/' . $item->getId() . '/edit', ['vault_item_form' => ['title' => 'Hijack']], server: self::DIALOG);
@@ -295,7 +298,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
         self::assertResponseRedirects(self::MOUNT);
 
         // A scope item's edit in a dialog goes back to the mount.
-        $item    = self::getContainer()->get(VaultItemCreator::class)->createInScope($this->managed($alice), VaultItemType::Login, 'Runbook', self::SCOPE, ['password' => 'not-a-secret-fixture-p']);
+        $item    = self::getContainer()->get(VaultItemCreator::class)->createInScope($this->managed($alice), VaultItemType::Login, 'Runbook', self::SCOPE, ['password' => self::FIXTURE . '-p']);
         $crawler = $client->request('GET', self::MOUNT . '/items/' . $item->getId() . '/edit', server: self::DIALOG);
         $this->assertFragment($client, $crawler, form: true);
         $client->request('POST', self::MOUNT . '/items/' . $item->getId() . '/edit', $this->dialogForm($crawler, ['vault_item_form[title]' => 'Runbook 2'])->getPhpValues(), server: self::DIALOG);
@@ -314,7 +317,7 @@ final class VaultItemDialogEndToEndTest extends WebTestCase
         foreach (VaultItemType::cases() as $type) {
             $payload = [];
             foreach (VaultItemFormData::secretPayloadFields($type) as $i => $field) {
-                $payload[$field] = 'not-a-secret-fixture-' . $type->value . '-' . $i;
+                $payload[$field] = self::FIXTURE . '-' . $type->value . '-' . $i;
             }
             $item = $this->createItem($alice, 'Parity ' . $type->value, $type, $payload);
 
