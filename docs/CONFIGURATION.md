@@ -248,7 +248,8 @@ The manage pages follow the UiKit page contract (REQ-UI-003): each page extends 
 | `web_ui.scope_list_toolbar` | `false` | 2.7.0: one toolbar card on the scope list: folder chips (only with folders), the search (not folded) and tag chips, instead of the Folders / Tags cards and a separate filter card. *Add folder* becomes a header action that opens a dialog (`vault-folder-dialog`). No toolbar while the list is empty and unfiltered |
 | `web_ui.share_secret_route` | `null` | 2.7.0: name of a host route (without parameters) offered as a *Share secret* header action of the scope list, shown to members who may create items (`data-testid="vault-share-secret"`). `null` = no action |
 | `web_ui.empty_note_template` | `null` | 2.7.0: Twig template rendered right under the empty state of the scope list (`scope`, `page`) |
-| `web_ui.templates.<page>` | `{}` | Per-page template override: `home`, `items`, `item_form`, `trash`, `shared`, `share`, `runtime_config`, `scope_items`, `catalogue` (1.16.0). Unknown page ids are rejected |
+| `web_ui.item_form_dialog` | `{enabled: false, view: false, size: lg}` | 2.12.0: the item form in a UiKit remote dialog. `true` / `false` is the shorthand for `{enabled: …}`. `enabled`: the new-item links (header buttons, type chooser, home) and the rows' *Edit* open the form in one dialog shell per page (`vault-item-dialog`); the links keep their `href`. `view` (requires `enabled`, else an `InvalidConfigurationException`): the rows' *View* and the health page's *View* open the read-only item there too. `size`: `md` or `lg`. Markup only: the item routes answer the fragment to any request with the dialog header, whatever this option says. See [USAGE](USAGE.md#item-form-in-a-dialog-2120) |
+| `web_ui.templates.<page>` | `{}` | Per-page template override: `home`, `items`, `item_form`, `item_form_dialog` (2.12.0, the dialog fragment), `trash`, `shared`, `share`, `runtime_config`, `scope_items`, `catalogue` (1.16.0), `health`, `export`. Unknown page ids are rejected |
 
 ```yaml
 nowo_vault:
@@ -257,6 +258,10 @@ nowo_vault:
         layout_template: ~          # null = nowo_ui_kit.layouts.admin
         host_note_template: ~       # 1.18.0, e.g. 'vault/_host_note.html.twig'
         destructive_actions_in_menu: false   # 1.18.0
+        item_form_dialog:           # 2.12.0; `true` is the shorthand for {enabled: true}
+            enabled: false
+            view: false             # requires enabled
+            size: lg                # md | lg
 ```
 
 Host note template example (`templates/vault/_host_note.html.twig`):

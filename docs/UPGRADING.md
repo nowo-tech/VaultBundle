@@ -119,7 +119,7 @@ From **2.11.x**:
 composer update nowo-tech/vault-bundle
 ```
 
-No configuration change and no migration.
+No configuration change and no migration; the new option is off by default.
 
 **New attributes on the item form (page included).** `VaultItemFormType` now adds browser hints to its fields, so the
 browser does not fill the user's own login for this site into a stored item, nor offer to save a stored item as this
@@ -134,6 +134,23 @@ site's password:
   `data-form-type="other"`;
 - `secureNote`, `cardNumber`, `documentNumber`, `note`: `spellcheck="false"`, `autocapitalize="none"`,
   `autocorrect="off"`.
+
+**Item form in a dialog (opt-in).** Set `nowo_vault.web_ui.item_form_dialog: true` (or `{enabled: true, view: true,
+size: md}`). Without it the markup does not change, except for the attributes above. Behaviour changes only for requests
+that carry the dialog header: a host that already sends it to the item routes (its own dialog) now gets the bundle's
+fragment instead of its layout swap, and a 204 instead of a redirect, so its redirect listener does nothing. You can keep
+both while you switch, then delete your own dialog template, controller and listener.
+
+Other changes in this minor:
+
+- `item_form.html.twig` now `use`s `_item_form_fields.html.twig` and its `nowo_ui_form_body` prints
+  `{{ block('vault_item_form_fields') }}`. An override of `nowo_ui_form_body` keeps working for the page; override
+  `vault_item_form_fields` to change the page and the dialog at once.
+- `web_ui.templates` accepts the new page id `item_form_dialog`.
+- After a save the item page answers `303` instead of `302` (same target). A test asserting `302` must be updated.
+- `bindRevealButtons()` / `bindStrengthFeedback()` (vault.js) accept a root element and an `AbortSignal`; a second call on
+  the same root does nothing.
+- The edit conflict keeps `409` + flash for the page; inside a dialog it is `422` + root error (`X-Error-Code` in both).
 
 If you override `item_form.html.twig` and pass your own `attr` to `form_widget()` / `form_start()`, merge the field's
 `vars.attr` (as the bundle template now does for the website and tag entries), or the hints are lost. A test that

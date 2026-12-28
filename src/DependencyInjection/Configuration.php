@@ -25,6 +25,7 @@ use function array_unique;
 use function count;
 use function implode;
 use function in_array;
+use function is_bool;
 use function is_string;
 use function preg_match;
 use function sprintf;
@@ -158,8 +159,35 @@ final class Configuration implements ConfigurationInterface
                             ->info('2.7: Twig template rendered right under the empty state of the scope list (with `scope` and `page`), e.g. a host hint. Null (default) = nothing.')
                             ->defaultNull()
                         ->end()
+                        ->arrayNode('item_form_dialog')
+                            ->info('2.12.0: the item form in a UiKit remote dialog. `true` / `false` are a shorthand for {enabled: …}. Off by default: the markup is unchanged. The fragment answers of the item routes do not depend on it (only a client that sends the dialog header gets them).')
+                            ->addDefaultsIfNotSet()
+                            ->beforeNormalization()
+                                ->ifTrue(static fn (mixed $v): bool => is_bool($v))
+                                ->then(static fn (bool $v): array => ['enabled' => $v])
+                            ->end()
+                            ->children()
+                                ->booleanNode('enabled')
+                                    ->info('New-item links (every type: header buttons, type chooser, home) and the rows\' Edit open the item form in a remote dialog; the link stays, so a modified click or no JavaScript opens the page.')
+                                    ->defaultFalse()
+                                ->end()
+                                ->booleanNode('view')
+                                    ->info('The rows\' View (and the health page\'s View) open the read-only item in the dialog too (Close only). Requires enabled.')
+                                    ->defaultFalse()
+                                ->end()
+                                ->enumNode('size')
+                                    ->info('Size of the dialog shell (UiKit remote_form_dialog `size`).')
+                                    ->values(VaultPages::ITEM_DIALOG_SIZES)
+                                    ->defaultValue('lg')
+                                ->end()
+                            ->end()
+                            ->validate()
+                                ->ifTrue(static fn (array $v): bool => $v['view'] && !$v['enabled'])
+                                ->thenInvalid('nowo_vault.web_ui.item_form_dialog.view requires item_form_dialog.enabled: true.')
+                            ->end()
+                        ->end()
                         ->arrayNode('templates')
-                            ->info('Per-page template overrides (page id => template): home, items, item_form, trash, shared, share, runtime_config. Extend @!NowoVaultBundle/... and override a data block.')
+                            ->info('Per-page template overrides (page id => template): home, items, item_form, item_form_dialog (2.12.0, the dialog fragment), trash, shared, share, runtime_config, scope_items, catalogue, health, export. Extend @!NowoVaultBundle/... and override a data block.')
                             ->useAttributeAsKey('page')
                             ->normalizeKeys(false)
                             ->scalarPrototype()->cannotBeEmpty()->end()

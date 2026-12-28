@@ -16,6 +16,7 @@
 - [Personal data](#personal-data)
   - [With UserKit (2.5.0)](#with-userkit-250)
 - [Decrypted export](#decrypted-export)
+- [Item form in a dialog (2.12.0)](#item-form-in-a-dialog-2120)
 - [Read-only access](#read-only-access)
 - [Events](#events)
 - [Lists and pagination](#lists-and-pagination)
@@ -390,6 +391,54 @@ final class ReauthChecker implements VaultReauthenticationProviderInterface
 The bundle checks the proof itself (user, purpose, age, factors, MFA, session binding, single use), then the limits and
 the cooldown, consumes the proof, dispatches `ITEMS_EXPORTED` (write your audit row there; throw to refuse) and streams
 the file. A refusal answers 403 / 413 / 429 / 503 without saying which check failed; the log has the reason code.
+
+## Item form in a dialog (2.12.0)
+
+```yaml
+nowo_vault:
+    web_ui:
+        item_form_dialog: true          # shorthand for {enabled: true}
+        # item_form_dialog: {enabled: true, view: true, size: md}
+```
+
+With `enabled`, the new-item links (the header buttons, the type chooser of `header_actions: page_actions`, the home
+page) and the rows' *Edit* open the item form in a UiKit remote dialog (one shell per page, `vault-item-dialog`). With
+`view`, the rows' *View* and the health page's *View* open the read-only item there (Close only). The links keep their
+`href`: a modified click (new tab) or a browser without JavaScript opens the full page, unchanged.
+
+How it works:
+
+- No new route. `item_new`, `scope_item_new` (and its host mounts), `item_edit` and `item_view` answer the fragment
+  `web_ui.templates.item_form_dialog` (`@NowoVaultBundle/vault/_item_form_dialog.html.twig`) to a request with the dialog
+  header (`X-Nowo-Dialog: 1`, or the name set in `nowo_ui_kit.remote_dialog.request_header`, e.g. `X-Beacon-Dialog`),
+  and the page otherwise. This does not depend on `item_form_dialog`: only a client that sends the header gets it.
+- An invalid submit is `422` with the fragment again (field errors, root errors such as a bad CSRF token or an
+  `ITEM_CREATE_CHECK` refusal). A save is `204` + `X-Nowo-Redirect: <list path>` (the configured name); the success flash
+  shows on the page the dialog navigates to. The page keeps its `303`.
+- An edit conflict (`VAULT_ITEM_CHANGED`) inside the dialog is `422` with the message as a root form error, the current
+  item and a new edit token (no flash); the page keeps `409` + flash. `X-Error-Code` is set in both.
+- A lock conflict or a duplicate tag (`VaultConflictListener`, 409 / 503) leaves what the user typed and shows UiKit's
+  "save failed" alert; 403 / 404 make UiKit follow the link to the full page.
+- Every answer varies on the dialog header (`Vary`) and is `no-store`.
+- The type chooser's choices carry `data-nowo-ui-dialog-replace`; until UiKit honours it on remote form openers,
+  vault.js closes the chooser once the item dialog has loaded (focus stays in the item dialog).
+- vault.js binds the reveal buttons and the strength feedback of each new fragment to the dialog content with an
+  `AbortController`; closing the dialog wipes the revealed values, clears the auto-hide timers and removes the listeners
+  before UiKit empties the dialog.
+
+Hosts that already open the item form in a dialog of their own (and send the header) get the bundle's fragment and 204
+instead; their redirect listener sees no `RedirectResponse` and does nothing, so both can run while you switch.
+
+Override points: `vault_item_form_fields` (`@NowoVaultBundle/vault/_item_form_fields.html.twig`, page and dialog),
+`vault_item_dialog_intro` / `vault_item_dialog_actions` (dialog only), `vault_item_dialog_shell` and
+`vault_item_dialog_assets` on the opener pages. Your own links can use the macros of
+`@NowoVaultBundle/vault/_dialog_openers.html.twig`:
+
+```twig
+{% import '@NowoVaultBundle/vault/_dialog_openers.html.twig' as vaultDialog %}
+{% set url = path(routes.item_edit.name, {id: item.id}) %}
+<a href="{{ url }}" {{ vaultDialog.edit_item(url, nowo_vault_item_form_dialog) }}>{{ 'vault.action.edit'|trans({}, 'NowoVaultBundle') }}</a>
+```
 
 ## Read-only access
 

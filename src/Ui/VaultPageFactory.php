@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\VaultBundle\Ui;
 
+use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\BackLink;
 use Nowo\UiKitBundle\View\Column;
@@ -30,8 +31,10 @@ use Nowo\VaultBundle\Form\VaultItemFormType;
 use Nowo\VaultBundle\Routing\VaultScopeUrlGenerator;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function array_filter;
+use function array_map;
 use function ceil;
 use function max;
 
@@ -48,6 +51,9 @@ use const E_USER_DEPRECATED;
  */
 final readonly class VaultPageFactory
 {
+    /** 2.12.0: UiKit's replace mark of an opener inside another dialog (the type chooser's choices). */
+    public const DIALOG_REPLACE_ATTRIBUTE = 'data-nowo-ui-dialog-replace';
+
     /**
      * Keeps the URL generator and the page settings used to build the view models.
      */
@@ -56,6 +62,8 @@ final readonly class VaultPageFactory
         private VaultPages $pages = new VaultPages(),
         /** 2.7: scope URLs on the host mounts (`scopes.routes`); null = the `/scopes/{scope}` routes. */
         private ?VaultScopeUrlGenerator $scopeUrls = null,
+        /** 2.12.0: titles of the item dialog openers (`web_ui.item_form_dialog`); null = the opener's own name. */
+        private ?TranslatorInterface $translator = null,
     ) {
     }
 
@@ -192,16 +200,17 @@ final readonly class VaultPageFactory
     {
         $actions = [];
         foreach (VaultItemType::cases() as $type) {
-            $params    = ['type' => $type->value, 'folder' => $activeFolder];
+            $params = ['type' => $type->value, 'folder' => $activeFolder];
+            $href   = $scope === null
+                ? $this->url($routes['item_new']['name'], array_filter($params, static fn (?string $v): bool => $v !== null && $v !== ''))
+                : $this->scopeUrl($routes, 'scope_item_new', $scope, $params);
             $actions[] = new Action(
                 'create',
                 VaultPages::label('vault.type.' . $type->value),
-                $scope === null
-                    ? $this->url($routes['item_new']['name'], array_filter($params, static fn (?string $v): bool => $v !== null && $v !== ''))
-                    : $this->scopeUrl($routes, 'scope_item_new', $scope, $params),
+                $href,
                 icon: 'create',
                 variant: 'secondary',
-                attributes: ['data-testid' => ($scope === null ? 'vault-new-' : 'vault-scope-new-') . $type->value],
+                attributes: ['data-testid' => ($scope === null ? 'vault-new-' : 'vault-scope-new-') . $type->value] + $this->itemDialogOpener('new', $href, $type),
             );
         }
 
@@ -251,7 +260,59 @@ final readonly class VaultPageFactory
      */
     public function newItemChoices(array $typeActions): array
     {
-        return $this->pages->headerActionsInPageMenu() ? $typeActions : [];
+        if (!$this->pages->headerActionsInPageMenu()) {
+            return [];
+        }
+        if (!$this->pages->itemFormDialog()) {
+            return $typeActions;
+        }
+
+        // 2.12.0 (Q3a): inside the chooser a type replaces the chooser with the item dialog. UiKit honours the attribute on
+        // plain openers; vault.js closes the chooser itself until UiKit honours it on remote form openers too.
+        return array_map(static fn (Action $action): Action => new Action(
+            kind: $action->kind,
+            label: $action->label,
+            href: $action->href,
+            icon: $action->icon,
+            variant: $action->variant,
+            attributes: [self::DIALOG_REPLACE_ATTRIBUTE => true] + $action->attributes,
+        ), $typeActions);
+    }
+
+    /**
+     * 2.12.0 (`web_ui.item_form_dialog`): the attributes that make a link an opener of the item dialog
+     * ({@see VaultPages::ITEM_DIALOG}): UiKit's remote form opener on the link's own URL (the href stays: a modified
+     * click or no JavaScript opens the page), the dialog title, `aria-haspopup="dialog"` and
+     * `data-vault-item-dialog-opener="new|edit|view"`. Empty while the option (or, for View, `view`) is off.
+     *
+     * @return array<string, bool|string>
+     */
+    public function itemDialogOpener(string $kind, string $href, ?VaultItemType $type = null): array
+    {
+        if (!$this->pages->itemFormDialog() || ($kind === 'view' && !$this->pages->itemFormDialogView())) {
+            return [];
+        }
+
+        return ThemeExtension::remoteFormOpener(VaultPages::ITEM_DIALOG, $this->itemDialogTitle($kind, $type), false, $href) + [
+            'aria-haspopup'                 => 'dialog',
+            'data-vault-item-dialog-opener' => $kind,
+        ];
+    }
+
+    /**
+     * Title of the item dialog for an opener (translated now: opener attributes are plain strings).
+     */
+    private function itemDialogTitle(string $kind, ?VaultItemType $type): ?string
+    {
+        if (!$this->translator instanceof TranslatorInterface) {
+            return null;
+        }
+
+        return match ($kind) {
+            'new'   => $this->translator->trans('vault.item_dialog.new_title', ['%type%' => $this->translator->trans('vault.type.' . ($type ?? VaultItemType::Login)->value, [], VaultPages::DOMAIN)], VaultPages::DOMAIN),
+            'view'  => $this->translator->trans('vault.item_dialog.view_title', [], VaultPages::DOMAIN),
+            default => $this->translator->trans('vault.item_dialog.edit_title', [], VaultPages::DOMAIN),
+        };
     }
 
     /**
@@ -575,7 +636,7 @@ final readonly class VaultPageFactory
                 new Column('status', VaultPages::label('vault.health.status')),
             ],
             rows: $report->items,
-            rowActions: fn (VaultHealthItemResult $result): array => [Action::view($this->scopeItemUrl($routes, 'item_view', $scope, $result->itemId), VaultPages::label('vault.action.view'))],
+            rowActions: fn (VaultHealthItemResult $result): array => [$this->viewAction($this->scopeItemUrl($routes, 'item_view', $scope, $result->itemId))],
             empty: new EmptyState(null, VaultPages::label('vault.health.empty')),
             bundle: VaultPages::BUNDLE,
             layout: $this->pages->layout(),
@@ -735,7 +796,7 @@ final readonly class VaultPageFactory
     private function itemActions(array $routes, VaultItem $item, array $readOnlyMap, array $trashForms): array
     {
         $id      = $item->getId();
-        $actions = [Action::view($this->url($routes['item_view']['name'], ['id' => $id]), VaultPages::label('vault.action.view'))];
+        $actions = [$this->viewAction($this->url($routes['item_view']['name'], ['id' => $id]))];
         if ($readOnlyMap[$id] ?? false) {
             return $actions;
         }
@@ -743,12 +804,32 @@ final readonly class VaultPageFactory
         if ($this->pages->sharingEnabled()) {
             $actions[] = new Action('share', VaultPages::label('vault.action.share'), $this->url($routes['item_share']['name'], ['id' => $id]), icon: 'share');
         }
-        $actions[] = Action::edit($this->url($routes['item_edit']['name'], ['id' => $id]), VaultPages::label('vault.action.edit'));
+        $actions[] = $this->editAction($this->url($routes['item_edit']['name'], ['id' => $id]));
         if (isset($trashForms[$id])) {
             $actions[] = $this->trashAction($routes, $item, $trashForms[$id]);
         }
 
         return $actions;
+    }
+
+    /**
+     * View of an item row (2.12.0: an item dialog opener with `web_ui.item_form_dialog.view`).
+     */
+    private function viewAction(string $href): Action
+    {
+        $opener = $this->itemDialogOpener('view', $href);
+
+        return $opener === [] ? Action::view($href, VaultPages::label('vault.action.view')) : new Action('view', VaultPages::label('vault.action.view'), $href, attributes: $opener);
+    }
+
+    /**
+     * Edit of an item row (2.12.0: an item dialog opener with `web_ui.item_form_dialog`).
+     */
+    private function editAction(string $href): Action
+    {
+        $opener = $this->itemDialogOpener('edit', $href);
+
+        return $opener === [] ? Action::edit($href, VaultPages::label('vault.action.edit')) : new Action('edit', VaultPages::label('vault.action.edit'), $href, attributes: $opener);
     }
 
     /**
@@ -787,9 +868,9 @@ final readonly class VaultPageFactory
     private function scopeItemActions(array $routes, string $scope, VaultItem $item, ?VaultPermission $permission, array $trashForms): array
     {
         $id      = $item->getId();
-        $actions = [Action::view($this->scopeItemUrl($routes, 'item_view', $scope, $id), VaultPages::label('vault.action.view'))];
+        $actions = [$this->viewAction($this->scopeItemUrl($routes, 'item_view', $scope, $id))];
         if ($permission?->allowsWrite() === true) {
-            $actions[] = Action::edit($this->scopeItemUrl($routes, 'item_edit', $scope, $id), VaultPages::label('vault.action.edit'));
+            $actions[] = $this->editAction($this->scopeItemUrl($routes, 'item_edit', $scope, $id));
         }
         if ($permission?->allowsAdmin() === true) {
             if ($this->pages->sharingEnabled()) {

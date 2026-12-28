@@ -103,6 +103,125 @@ function bindPasswordDialog(): void {
     });
 }
 
+/** 2.12.0: id of the item dialog shell (`web_ui.item_form_dialog`, VaultPages::ITEM_DIALOG). */
+export const ITEM_DIALOG_ID = 'vault-item-dialog';
+
+/** 2.12.0: id of the item type chooser (`web_ui.header_actions: page_actions`, VaultPages::NEW_ITEM_DIALOG). */
+export const NEW_ITEM_DIALOG_ID = 'vault-new-item-dialog';
+
+/** 2.12.0: UiKit remote form events after which the item dialog holds new content (2.28 ancestor-mode names too). */
+export const ITEM_DIALOG_CONTENT_EVENTS = [
+    'nowo-ui:remote-form:loaded',
+    'nowo-ui:remote-form:invalid',
+    'nowo-ui:remote-form-dialog:loaded',
+    'nowo-ui:remote-form-dialog:invalid',
+];
+
+/** 2.12.0: the binding of the content currently in each item dialog (aborted on close and on every new content). */
+const itemDialogBindings = new WeakMap<Element, { content: Element; controller: AbortController }>();
+
+/** The item dialog an event concerns (its target or the target's dialog), when it holds the vault fragment. */
+function itemDialogOf(target: EventTarget | null): HTMLDialogElement | null {
+    const dialog = target instanceof Element ? target.closest('dialog') : null;
+
+    return dialog instanceof HTMLDialogElement && (dialog.id === ITEM_DIALOG_ID || dialog.querySelector('[data-vault-item-dialog-content]')) ? dialog : null;
+}
+
+/**
+ * 2.12.0: wipe the revealed values of an item dialog and remove its listeners and timers (abort of its binding). Runs on
+ * the dialog's `close` (capture, so before UiKit empties the body) and on `nowo-ui:remote-form:closed`.
+ */
+export function releaseItemDialog(dialog: Element): void {
+    itemDialogBindings.get(dialog)?.controller.abort();
+    itemDialogBindings.delete(dialog);
+}
+
+/**
+ * 2.12.0: bind the reveal buttons and the strength feedback of the item fragment now in `dialog`, scoped to its content
+ * and to a new AbortController (the previous content's binding is aborted first; the same content stays bound as it
+ * is). Returns false without content.
+ */
+export function bindItemDialogContent(dialog: Element): boolean {
+    const content = dialog.querySelector('[data-vault-item-dialog-content]');
+    if (!content) {
+        return false;
+    }
+    if (itemDialogBindings.get(dialog)?.content === content) {
+        return true;
+    }
+    releaseItemDialog(dialog);
+    const controller = new AbortController();
+    itemDialogBindings.set(dialog, { content, controller });
+    bindRevealButtons(content, controller.signal);
+    bindStrengthFeedback(content, controller.signal);
+
+    return true;
+}
+
+/** The opener clicked inside the open type chooser, until the item dialog loaded (the chooser then closes). */
+let chooserOpener: Element | null = null;
+
+/**
+ * 2.12.0 fallback until UiKit honours `data-nowo-ui-dialog-replace` on remote form openers: close the type chooser once
+ * the item dialog has its content. Focus stays in the item dialog (the chooser's own focus return is undone).
+ */
+export function closeChooserAfterLoad(): void {
+    const opener = chooserOpener;
+    chooserOpener = null;
+    const chooser = opener?.closest('dialog');
+    if (!(chooser instanceof HTMLDialogElement) || chooser.id !== NEW_ITEM_DIALOG_ID || !chooser.open) {
+        return;
+    }
+    const focused = document.activeElement;
+    chooser.addEventListener('close', () => {
+        setTimeout(() => {
+            if (focused instanceof HTMLElement && focused.isConnected && focused.closest('dialog[open]')) {
+                focused.focus();
+            }
+        }, 0);
+    }, { once: true });
+    chooser.close();
+}
+
+/**
+ * 2.12.0 (`web_ui.item_form_dialog`): bind each new item fragment, release it on close, and close the type chooser when
+ * one of its types opened the item dialog. Delegated on the document (the shell is filled on demand).
+ */
+export function bindItemDialog(root: Document = document): void {
+    ITEM_DIALOG_CONTENT_EVENTS.forEach((name) => {
+        root.addEventListener(name, (event) => {
+            const dialog = itemDialogOf(event.target);
+            if (!dialog || !bindItemDialogContent(dialog)) {
+                return;
+            }
+            if (name.endsWith(':loaded')) {
+                closeChooserAfterLoad();
+            }
+        });
+    });
+    root.addEventListener('nowo-ui:remote-form:failed', () => {
+        chooserOpener = null;
+    });
+    root.addEventListener('close', (event) => {
+        const dialog = itemDialogOf(event.target);
+        if (dialog && event.target === dialog) {
+            releaseItemDialog(dialog);
+        }
+    }, true);
+    root.addEventListener('nowo-ui:remote-form:closed', (event) => {
+        const dialog = itemDialogOf(event.target);
+        if (dialog) {
+            releaseItemDialog(dialog);
+        }
+    });
+    root.addEventListener('click', (event) => {
+        const opener = event.target instanceof Element ? event.target.closest('[data-vault-item-dialog-opener]') : null;
+        if (opener && opener.closest(`dialog#${NEW_ITEM_DIALOG_ID}[open]`)) {
+            chooserOpener = opener;
+        }
+    }, true);
+}
+
 /** Bind the Add folder toggle (shows the folder create form). */
 function bindFolderForm(): void {
     const toggle = document.querySelector('[data-vault-folder-toggle]') as HTMLElement | null;
@@ -123,6 +242,7 @@ function bindFolderForm(): void {
 document.addEventListener('DOMContentLoaded', () => {
     bindPasswordDialog();
     bindFolderForm();
+    bindItemDialog(document);
     bindRevealButtons(document);
     bindStrengthFeedback(document);
 });

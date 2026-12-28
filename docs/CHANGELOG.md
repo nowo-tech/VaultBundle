@@ -75,6 +75,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `web_ui.item_form_dialog` (`{enabled, view, size}`, `true` / `false` as shorthand; off by default): the item form in a
+  UiKit remote dialog. The new-item links (header buttons, type chooser, home) and the rows' *Edit* open it in one
+  shell per page (`vault-item-dialog`); with `view`, the rows' *View* and the health page's *View* too. The links keep
+  their `href` (no-JS and modified clicks open the page). See [USAGE](USAGE.md#item-form-in-a-dialog-2120).
+- The item routes (`item_new`, `scope_item_new` and its host mounts, `item_edit`, `item_view`) answer the fragment
+  `web_ui.templates.item_form_dialog` (`_item_form_dialog.html.twig`) to a request with the dialog header (UiKit's
+  configured name, e.g. `X-Beacon-Dialog`): 200 / 422 fragments, 204 + redirect header after a save (success flash on the
+  next page), the edit conflict as 422 + root error + `X-Error-Code`. `Vary` on the dialog header on every answer.
+- Templates `_item_form_fields.html.twig` (block `vault_item_form_fields`, shared by page and dialog, with
+  `vault_item_form_type_fields` / `vault_item_form_organise_fields`), `_dialog_openers.html.twig` (macros),
+  `_item_dialog_shell.html.twig`, `_item_dialog_assets.html.twig`; variables `dialog` / `dialogFormId` on the item
+  templates and `nowo_vault_item_form_dialog` on every page; `VaultPages::ITEM_DIALOG`, `itemFormDialog()`,
+  `itemFormDialogView()`, `itemFormDialogSize()`, `VaultPageFactory::itemDialogOpener()`.
+- Translations `vault.item_dialog.new_title`, `edit_title`, `view_title`, `close` (7 locales).
+
+### Changed
+
+- `bindRevealButtons(root, signal?)` and `bindStrengthFeedback(root, signal?)` take any `ParentNode` and an optional
+  `AbortSignal`: idempotent per root (`data-vault-reveal-bound`), every listener registered with the signal, aborting
+  wipes the revealed values and clears the auto-hide timers. `bindRevealButtons(document)` keeps working.
+- After a save the page answers `303 See Other` (was `302`) to the same list URL.
+- `VaultScopeController` takes UiKit's `RemoteDialogResponder` (optional, autowired).
+
 ### Security
 
 - Item form fields now carry autocomplete and password-manager hints. The form tag and the descriptive fields have

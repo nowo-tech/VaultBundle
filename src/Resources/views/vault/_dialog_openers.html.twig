@@ -1,0 +1,28 @@
+{#
+  2.12.0 (`web_ui.item_form_dialog`): attributes of the links that open the item form in the remote dialog
+  (`vault-item-dialog`, printed in nowo_ui_modals by the opener pages). Each macro prints nothing while the option is
+  off, so a template can always call it. The link keeps its href: a modified click or no JavaScript opens the page.
+  Usage: {% import '@NowoVaultBundle/vault/_dialog_openers.html.twig' as vaultDialog %}
+         <a href="{{ url }}" {{ vaultDialog.new_item(type, url, nowo_vault_item_form_dialog) }}>…</a>
+  - new_item(type, url, cfg): New item of a type (title vault.item_dialog.new_title with %type%).
+  - edit_item(url, cfg): Edit (vault.item_dialog.edit_title).
+  - view_item(url, cfg): View, only with item_form_dialog.view (vault.item_dialog.view_title).
+  `cfg` is the nowo_vault_item_form_dialog page variable ({enabled, view, size, id}).
+#}
+{% macro new_item(type, url, cfg) -%}
+    {%- if cfg.enabled|default(false) -%}
+        {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(cfg.id|default('vault-item-dialog'), 'vault.item_dialog.new_title'|trans({'%type%': ('vault.type.' ~ type)|trans({}, 'NowoVaultBundle')}, 'NowoVaultBundle'), false, url)|merge({'aria-haspopup': 'dialog', 'data-vault-item-dialog-opener': 'new'})) }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro edit_item(url, cfg) -%}
+    {%- if cfg.enabled|default(false) -%}
+        {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(cfg.id|default('vault-item-dialog'), 'vault.item_dialog.edit_title'|trans({}, 'NowoVaultBundle'), false, url)|merge({'aria-haspopup': 'dialog', 'data-vault-item-dialog-opener': 'edit'})) }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro view_item(url, cfg) -%}
+    {%- if cfg.enabled|default(false) and cfg.view|default(false) -%}
+        {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(cfg.id|default('vault-item-dialog'), 'vault.item_dialog.view_title'|trans({}, 'NowoVaultBundle'), false, url)|merge({'aria-haspopup': 'dialog', 'data-vault-item-dialog-opener': 'view'})) }}
+    {%- endif -%}
+{%- endmacro %}

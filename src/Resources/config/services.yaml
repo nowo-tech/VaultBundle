@@ -204,6 +204,9 @@ services:
             $scopeListToolbar: '%nowo_vault.web_ui.scope_list_toolbar%'
             $emptyNoteTemplate: '%nowo_vault.web_ui.empty_note_template%'
             $shareSecretRoute: '%nowo_vault.web_ui.share_secret_route%'
+            $itemFormDialog: '%nowo_vault.web_ui.item_form_dialog%'
+            $tagInputEnabled: '%nowo_vault.tag_input_enabled%'
+            $passwordStrengthEnabled: '%nowo_vault.password_strength_enabled%'
 
     # Form Kit injects FormOptionsMerger into tagged form types (FormOptionsMergerInjectorCompilerPass).
     Nowo\VaultBundle\Form\:

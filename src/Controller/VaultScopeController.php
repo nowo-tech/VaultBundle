@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\VaultBundle\Controller;
 
 use LogicException;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\VaultBundle\Config\VaultRuntimeConfigProvider;
 use Nowo\VaultBundle\Doctrine\VaultWriteUnit;
 use Nowo\VaultBundle\Dto\VaultCatalogueQuery;
@@ -99,6 +100,8 @@ final class VaultScopeController extends AbstractController
         private readonly bool $fallbackRedirect = false,
         /** 2.7: the health route is registered (`health.enabled`): the list offers *Password health* to members with `health`. */
         private readonly bool $healthRoute = false,
+        /** 2.12.0: UiKit's remote dialog responder (the container's, with the configured header names; the defaults without one). */
+        private readonly ?RemoteDialogResponder $remoteDialog = null,
     ) {
     }
 
@@ -291,6 +294,8 @@ final class VaultScopeController extends AbstractController
             'password_policy' => $itemType === VaultItemType::Login ? $this->passwordPolicyResolver?->forOwner(VaultOwner::scope($scope)) : null,
         ]);
         $form->handleRequest($request);
+        // 2.12.0: a dialog request (UiKit remote form) gets the fragment, and the 204 after a save.
+        $dialog = $this->dialog()->isDialog($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             // The folder choices are the scope's folders: another owner's folder is an invalid submission (422).
@@ -304,7 +309,8 @@ final class VaultScopeController extends AbstractController
                 });
                 $this->addFlash('success', $this->translator->trans('vault.flash.item_created', [], 'NowoVaultBundle'));
 
-                return $this->redirect($this->scopeUrl('scope_items', $scope, $data->folder instanceof VaultFolder ? ['folder' => $data->folder->getId()] : []));
+                // 2.12.0: 303 for the page, 204 + X-Nowo-Redirect for a dialog; the URL is generated, never read from the request.
+                return $this->dialog()->redirect($this->scopeUrl('scope_items', $scope, $data->folder instanceof VaultFolder ? ['folder' => $data->folder->getId()] : []), Response::HTTP_SEE_OTHER, $request);
             } catch (VaultItemCreateDeniedException) {
                 // 2.5.0: ITEM_CREATE_CHECK refused it (e.g. the plan's item limit): the form again, 422, nothing saved.
                 $form->addError(new FormError($this->translator->trans('vault.flash.item_create_denied', [], 'NowoVaultBundle')));
@@ -316,7 +322,9 @@ final class VaultScopeController extends AbstractController
         $view   = $form->createView();
         $back   = $this->scopeUrl('scope_items', $scope);
 
-        return $this->render($this->templates()['item_form'], $pages->context([
+        $templates = $this->templates();
+
+        return $this->dialog()->fragment($this->render($this->dialog()->template($templates['item_form'], $templates['item_form_dialog'] ?? VaultPages::TEMPLATES['item_form_dialog'], $request), $pages->context([
             'page'                    => $pages->itemForm($routes, $view, $itemType, null, false, null, $this->tagInputEnabled ? [VaultPages::ITEM_FORM_THEME] : [], $back),
             'form'                    => $view,
             'itemType'                => $itemType,
@@ -330,7 +338,15 @@ final class VaultScopeController extends AbstractController
             'activeFolder'            => null,
             'revealFields'            => [],
             'scope'                   => $scope,
-        ]), new Response(null, $form->isSubmitted() && !$form->isValid() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+        ] + VaultPages::itemDialogVariables($dialog)), new Response(null, $form->isSubmitted() && !$form->isValid() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK)));
+    }
+
+    /**
+     * 2.12.0: UiKit's remote dialog responder (stateless).
+     */
+    private function dialog(): RemoteDialogResponder
+    {
+        return $this->remoteDialog ?? new RemoteDialogResponder();
     }
 
     /**

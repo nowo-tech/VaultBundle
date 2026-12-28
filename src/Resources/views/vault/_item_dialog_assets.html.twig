@@ -1,0 +1,16 @@
+{#
+  2.12.0 (`web_ui.item_form_dialog`): the assets the item fragment needs on an opener page, with the same paths as
+  item_form.html.twig. kind 'styles': tag-input.css (nowo-tech/tag-input-bundle installed); kind 'scripts': tag-input.js
+  and password-strength.js (when their bundles are installed). vault.css / vault.js are the opener page's own (pages
+  that do not load them get them here: own_assets false). Variables: cfg (nowo_vault_item_form_dialog), kind, own_assets.
+#}
+{% if cfg.enabled|default(false) %}
+    {% if kind == 'styles' %}
+        {% if not own_assets|default(true) %}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% endif %}
+        {% if cfg.tag_input|default(false) %}<link rel="stylesheet" href="{{ asset('bundles/nowotaginput/tag-input.css') }}">{% endif %}
+    {% else %}
+        {% if cfg.tag_input|default(false) %}<script src="{{ asset('bundles/nowotaginput/tag-input.js') }}" defer></script>{% endif %}
+        {% if cfg.password_strength|default(false) %}<script src="{{ asset('bundles/passwordstrength/password-strength.js') }}" defer></script>{% endif %}
+        {% if not own_assets|default(true) %}<script type="module" src="{{ asset('vault.js', 'nowo_vault') }}"></script>{% endif %}
+    {% endif %}
+{% endif %}

@@ -10,7 +10,15 @@
 {% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoVaultBundle' %}
 
-{% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% endblock %}
+{% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% block vault_item_dialog_styles %}{{ include('@NowoVaultBundle/vault/_item_dialog_assets.html.twig', {cfg: (nowo_vault_item_form_dialog|default({}))|merge({enabled: nowo_vault_item_form_dialog.view|default(false)}), kind: 'styles', own_assets: true}) }}{% endblock %}{% endblock %}
+
+{#- 2.12.0 (web_ui.item_form_dialog.view): the rows' View opens the read-only item in the item dialog -#}
+{% block nowo_ui_modals %}
+    {{ parent() }}
+    {% block vault_item_dialog_shell %}{{ include('@NowoVaultBundle/vault/_item_dialog_shell.html.twig', {cfg: (nowo_vault_item_form_dialog|default({}))|merge({enabled: nowo_vault_item_form_dialog.view|default(false)}), bundle: page.bundle}) }}{% endblock %}
+{% endblock %}
+
+{% block nowo_ui_scripts %}{{ parent() }}{% block vault_item_dialog_assets %}{{ include('@NowoVaultBundle/vault/_item_dialog_assets.html.twig', {cfg: (nowo_vault_item_form_dialog|default({}))|merge({enabled: nowo_vault_item_form_dialog.view|default(false)}), kind: 'scripts', own_assets: false}) }}{% endblock %}{% endblock %}
 
 {#- 2.7: the host's owner context above the page; the kit header unless web_ui.scope_page_header is false -#}
 {% block nowo_ui_page_header %}

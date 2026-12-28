@@ -1,0 +1,31 @@
+{#
+  2.12.0 (`web_ui.templates.item_form_dialog`): the item form as a UiKit remote dialog fragment. The item routes
+  (item_new, scope_item_new and its host mounts, item_edit, item_view) answer it to a request with the dialog header
+  (`X-Nowo-Dialog`, or the configured name); every other request gets the unchanged page (the no-JS fallback).
+  Extends nothing: no page chrome, scripts, styles or flashes. Same variables as item_form.html.twig (the same view
+  model, so no secret value is in it either) plus dialog (true) and dialogFormId.
+  - The form has no action attribute: UiKit posts it to the URL loaded in the dialog (the query string, e.g. ?folder=,
+    is kept).
+  - [data-nowo-ui-dialog-actions] is lifted into the dialog footer by UiKit; Save posts the form through `form=`.
+  - Read-only (view mode or a read grant, page.formTag false): no form tag and Close only.
+  Blocks: vault_item_dialog (all), vault_item_dialog_intro, vault_item_dialog_actions; the fields come from
+  _item_form_fields.html.twig (block vault_item_form_fields, shared with the page).
+#}
+{% trans_default_domain 'NowoVaultBundle' %}
+{% use '@NowoVaultBundle/vault/_item_form_fields.html.twig' %}
+{% block vault_item_dialog %}
+    {% set _form_tag = page.formTag %}
+    {% set _dialog_form_id = dialogFormId|default(constant('Nowo\\VaultBundle\\Ui\\VaultPages::ITEM_DIALOG_FORM_ID')) %}
+    {% if _form_tag %}{{ form_start(form, {attr: page.formAttributes|merge({id: _dialog_form_id, 'data-testid': 'vault-item-dialog-form'})}) }}{% endif %}
+    <div data-vault-item-dialog-content data-testid="vault-item-dialog-content">
+        {% block vault_item_dialog_intro %}{% if item is not null and page.header.intro %}<p>{{ page.header.intro|nowo_ui_trans }}</p>{% endif %}{% endblock %}
+        {{ block('vault_item_form_fields') }}
+    </div>
+    {% block vault_item_dialog_actions %}
+        <div data-nowo-ui-dialog-actions data-testid="vault-item-dialog-actions">
+            <button type="button" class="{{ nowo_ui_class('btn_secondary', page.bundle) }}" data-nowo-ui-dialog-close data-testid="vault-item-dialog-cancel">{{ (_form_tag ? 'vault.action.cancel' : 'vault.item_dialog.close')|trans }}</button>
+            {% if _form_tag %}<button type="submit" form="{{ _dialog_form_id }}" class="{{ nowo_ui_class('btn_primary', page.bundle) }}" data-testid="vault-item-dialog-submit">{{ 'vault.action.save'|trans }}</button>{% endif %}
+        </div>
+    {% endblock %}
+    {% if _form_tag %}{{ form_end(form, {render_rest: false}) }}{% endif %}
+{% endblock %}
