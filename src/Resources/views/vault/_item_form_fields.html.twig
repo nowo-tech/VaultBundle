@@ -1,0 +1,156 @@
+{#
+  2.12.0: the fields of the item form, shared by the page (item_form.html.twig, block nowo_ui_form_body) and the dialog
+  fragment (_item_form_dialog.html.twig). Blocks only, so a template can `use` it.
+  - vault_item_form_fields: everything inside the form tag: the reveal hook ([data-vault-reveal] + the icon button
+    templates; secret values are never in this HTML), the attachment button, the read-only notice, the root errors
+    (data-testid vault-form-errors, role alert), the title, the per-type fields, folder, tags, note and the REQ-TWIG-003
+    child loop. Override it to change both modes.
+  - vault_item_form_type_fields: the per-type `if` chain (login, secure note, card, contact, identity document).
+  - vault_item_form_organise_fields: folder and tags.
+  Variables: the item page context (page, form, itemType, item, readOnly, viewMode, folders, routes, tagInputEnabled,
+  passwordStrengthEnabled, revealFields, revealAutoHideSeconds, hasAttachment, scope) plus dialog (true in the fragment)
+  and dialogFormId.
+#}
+{% trans_default_domain 'NowoVaultBundle' %}
+{% block vault_item_form_fields %}
+    {% set _b = page.bundle %}
+    {% set _read_only = readOnly|default(false) %}
+    {% set _input = nowo_ui_class('input', _b) %}
+    {% set _attachment = item is not null and hasAttachment|default(false) and routes.item_attachment is defined %}
+    {% if item is not null and (revealFields|default([]) is not empty or _attachment) and routes.item_reveal is defined %}
+        {#
+          1.15.2: secret values are never in this HTML. Inputs with data-vault-secret-field get a Show button (vault.js)
+          that POSTs to the reveal route (field placeholder FIELD) with this per-item CSRF token.
+        #}
+        <div hidden data-vault-reveal
+             data-vault-reveal-url="{{ path(routes.item_reveal.name, {id: item.id, field: 'FIELD'}) }}"
+             data-vault-reveal-csrf="{{ csrf_token('vault_reveal_' ~ item.id) }}"
+             data-vault-reveal-show="{{ 'vault.reveal.show'|trans }}"
+             data-vault-reveal-hide="{{ 'vault.reveal.hide'|trans }}"
+             data-vault-reveal-error="{{ 'vault.reveal.error'|trans }}"
+             data-vault-reveal-copy="{{ 'vault.reveal.copy'|trans }}"
+             data-vault-reveal-copied="{{ 'vault.reveal.copied'|trans }}"
+             data-vault-reveal-auto-hide="{{ revealAutoHideSeconds|default(30) }}"
+             {% if _attachment %}data-vault-attachment-url="{{ path(routes.item_attachment.name, {id: item.id}) }}"{% endif %}>
+            {#
+              1.18.0 (A2): Show / Hide / Copy are UiKit icon buttons (btn_secondary + btn_icon slots, kind icons view /
+              hide / copy, which follow nowo_ui_kit.action_icons; visually hidden label + aria-label + title). vault.js
+              clones them next to each secret input, in a row under the input.
+            #}
+            {% for _kind, _label in {view: 'vault.reveal.show'|trans, hide: 'vault.reveal.hide'|trans, copy: 'vault.reveal.copy'|trans} %}
+                <template data-vault-reveal-template="{{ _kind }}"><button type="button" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_icon', _b) }} nowo-ui-action--{{ _kind }} vault-reveal-button" title="{{ _label }}" aria-label="{{ _label }}">{{ include('@NowoUiKitBundle/components/_icon.html.twig', {name: _kind, label: _label}, false)|trim }}<span class="visually-hidden">{{ _label }}</span></button></template>
+            {% endfor %}
+        </div>
+    {% endif %}
+    {% if _attachment %}
+        {# 1.16.0: the stored file is downloaded on demand (POST + CSRF), never embedded in the page. #}
+        <p><button type="button" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-vault-attachment-download data-testid="vault-attachment-download">{{ 'vault.reveal.download_attachment'|trans }}</button></p>
+    {% endif %}
+    {% if _read_only and not viewMode|default(false) %}
+        <div class="{{ nowo_ui_class('flash_info', _b) }}" role="status" data-testid="vault-read-only">{{ 'vault.read_only.notice'|trans }}</div>
+    {% endif %}
+    {# 2.5.0: errors of the whole form (an ITEM_CREATE_CHECK refusal, an invalid CSRF token), above the first field. #}
+    {% if form.vars.errors|length > 0 %}
+        <div class="{{ nowo_ui_class('flash_error', _b) }}" role="alert" data-testid="vault-form-errors">{{ form_errors(form) }}</div>
+    {% endif %}
+
+    {#- 2.12.0: in the dialog fragment the title gets autofocus (UiKit focuses [autofocus] after the load) -#}
+    {{ form_row(form.title, dialog|default(false) and not _read_only ? {attr: form.title.vars.attr|merge({autofocus: 'autofocus'})} : {}) }}
+
+    {% block vault_item_form_type_fields %}
+    {% if itemType.value == 'login' %}
+        {{ form_row(form.username) }}
+        {{ form_row(form.password) }}
+        <div class="vault-collection" data-testid="vault-websites">
+            {{ form_label(form.websites) }}
+            {% for websiteField in form.websites %}
+                <div class="vault-collection__entry">
+                    {{ form_widget(websiteField, {attr: websiteField.vars.attr|merge({class: _input, placeholder: 'vault.form.website_placeholder'})}) }}
+                    {{ form_errors(websiteField) }}
+                </div>
+            {% endfor %}
+            {{ form_errors(form.websites) }}
+        </div>
+    {% elseif itemType.value == 'secure_note' %}
+        {{ form_row(form.secureNote) }}
+    {% elseif itemType.value == 'credit_card' %}
+        {{ form_row(form.cardholderName) }}
+        {{ form_row(form.cardNumber) }}
+        <div class="{{ nowo_ui_class('form_columns', _b) }}">
+            {{ form_row(form.expiry) }}
+            {{ form_row(form.cvv) }}
+            {{ form_row(form.cardPin) }}
+            {{ form_row(form.postalCode) }}
+        </div>
+    {% elseif itemType.value == 'contact' %}
+        {{ form_row(form.fullName) }}
+        {{ form_row(form.email) }}
+        {{ form_row(form.phone) }}
+        {{ form_row(form.addressLine1) }}
+        {{ form_row(form.addressLine2) }}
+        <div class="{{ nowo_ui_class('form_columns', _b) }}">
+            {{ form_row(form.city) }}
+            {{ form_row(form.state) }}
+            {{ form_row(form.postalCode) }}
+            {{ form_row(form.country) }}
+        </div>
+    {% else %}
+        {{ form_row(form.fullName) }}
+        {{ form_row(form.documentNumber) }}
+        {{ form_row(form.issuedBy) }}
+        <div class="{{ nowo_ui_class('form_columns', _b) }}">
+            {{ form_row(form.issuedDate) }}
+            {{ form_row(form.expiryDate) }}
+        </div>
+        {% if not _read_only %}
+            {# REQ-TWIG-005: unmapped VaultItemFormType child, posted as "attachment". #}
+            {{ form_row(form.attachment) }}
+        {% endif %}
+    {% endif %}
+
+    {% endblock %}
+
+    {% block vault_item_form_organise_fields %}
+    {% if folders is empty %}
+        <p class="{{ nowo_ui_class('muted', _b) }}">
+            {{ 'vault.folder.empty_hint'|trans }}
+            <a href="{{ path(routes.items.name) }}">{{ 'vault.nav.folders'|trans }}</a>
+        </p>
+    {% endif %}
+    {{ form_row(form.folder) }}
+
+    {% if tagInputEnabled|default(false) %}
+        {{ form_row(form.tags) }}
+        <p class="{{ nowo_ui_class('muted', _b) }}">{{ 'vault.form.tags_help'|trans }}</p>
+    {% else %}
+        <div class="vault-collection" data-testid="vault-tags-field">
+            {{ form_label(form.tags) }}
+            {% for tagField in form.tags %}
+                <div class="vault-collection__entry">
+                    {{ form_widget(tagField, {attr: tagField.vars.attr|merge({class: _input, placeholder: 'vault.form.tag_placeholder'})}) }}
+                    {{ form_errors(tagField) }}
+                </div>
+            {% endfor %}
+            {{ form_errors(form.tags) }}
+            <p class="{{ nowo_ui_class('muted', _b) }}">{{ 'vault.form.tags_help'|trans }}</p>
+        </div>
+    {% endif %}
+
+    {% endblock %}
+
+    {{ form_row(form.note) }}
+
+    {#
+      REQ-TWIG-003 rule 3: the fields above follow a per-item-type layout. VaultItemFormType adds the fields of every item
+      type, so the loop skips the type-specific ones not shown for this type (render_rest stays off); any other child
+      (CSRF token, fields added later) is rendered here.
+    #}
+    {% set _vault_type_fields = ['username', 'password', 'websites', 'secureNote', 'cardholderName', 'cardNumber', 'expiry', 'cvv', 'cardPin', 'fullName', 'email', 'phone', 'addressLine1', 'addressLine2', 'city', 'state', 'postalCode', 'country', 'documentNumber', 'issuedBy', 'issuedDate', 'expiryDate', 'attachment'] %}
+    {% for child in form %}
+        {% if not child.rendered and child.vars.name not in _vault_type_fields %}
+            {{ form_row(child) }}
+        {% endif %}
+    {% endfor %}
+    {#- the other item types' fields are not rendered: mark them so the scaffold's form_end prints nothing more -#}
+    {% for child in form %}{% if not child.rendered %}{% do child.setRendered() %}{% endif %}{% endfor %}
+{% endblock %}

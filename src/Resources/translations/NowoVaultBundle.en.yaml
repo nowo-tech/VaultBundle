@@ -128,6 +128,11 @@ vault:
     new_item:
         title: "Choose the item type"
         description: "Pick the type of entry you want to create."
+    item_dialog:
+        new_title: "New item: %type%"
+        edit_title: "Edit item"
+        view_title: "Item details"
+        close: "Close"
     action:
         new_item: "New item"
         open: Open

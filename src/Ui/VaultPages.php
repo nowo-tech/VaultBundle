@@ -9,6 +9,9 @@ use Nowo\UiKitBundle\View\Label;
 use Throwable;
 use Twig\Environment;
 
+use function in_array;
+use function is_array;
+use function is_bool;
 use function sprintf;
 
 /**
@@ -52,6 +55,18 @@ final readonly class VaultPages
      */
     public const TABLE_PARTIAL = '@NowoVaultBundle/ui/_table.html.twig';
 
+    /**
+     * 2.12.0 (`web_ui.item_form_dialog`): id of the remote dialog shell of the item form (one per opener page; the
+     * create / edit / view links open their URL in it).
+     */
+    public const ITEM_DIALOG = 'vault-item-dialog';
+
+    /** 2.12.0: id of the form inside the item dialog fragment (the footer's Save button posts it with `form=`). */
+    public const ITEM_DIALOG_FORM_ID = 'vault-item-dialog-form';
+
+    /** 2.12.0: sizes of the item dialog shell (`web_ui.item_form_dialog.size`). */
+    public const ITEM_DIALOG_SIZES = ['md', 'lg'];
+
     /** Id of the folder dialog of the scope list toolbar (2.7, `web_ui.scope_list_toolbar`). */
     public const FOLDER_DIALOG = 'vault-folder-dialog';
 
@@ -67,13 +82,15 @@ final readonly class VaultPages
 
     /** Page ids accepted by `web_ui.templates` (page id => default template). */
     public const TEMPLATES = [
-        'home'           => '@NowoVaultBundle/vault/home.html.twig',
-        'items'          => '@NowoVaultBundle/vault/items.html.twig',
-        'item_form'      => '@NowoVaultBundle/vault/item_form.html.twig',
-        'trash'          => '@NowoVaultBundle/vault/trash.html.twig',
-        'shared'         => '@NowoVaultBundle/vault/shared.html.twig',
-        'share'          => '@NowoVaultBundle/vault/share.html.twig',
-        'runtime_config' => '@NowoVaultBundle/vault/runtime_config.html.twig',
+        'home'      => '@NowoVaultBundle/vault/home.html.twig',
+        'items'     => '@NowoVaultBundle/vault/items.html.twig',
+        'item_form' => '@NowoVaultBundle/vault/item_form.html.twig',
+        // 2.12.0: the item form as a remote dialog fragment (answered to a request with the dialog header).
+        'item_form_dialog' => '@NowoVaultBundle/vault/_item_form_dialog.html.twig',
+        'trash'            => '@NowoVaultBundle/vault/trash.html.twig',
+        'shared'           => '@NowoVaultBundle/vault/shared.html.twig',
+        'share'            => '@NowoVaultBundle/vault/share.html.twig',
+        'runtime_config'   => '@NowoVaultBundle/vault/runtime_config.html.twig',
         // 1.16.0 scope vaults.
         'scope_items' => '@NowoVaultBundle/vault/scope_items.html.twig',
         'catalogue'   => '@NowoVaultBundle/vault/catalogue.html.twig',
@@ -108,7 +125,56 @@ final readonly class VaultPages
         private ?string $emptyNoteTemplate = null,
         /** 2.7 `web_ui.share_secret_route`: host route of the *Share secret* header action of the scope list. */
         private ?string $shareSecretRoute = null,
+        /**
+         * 2.12.0 `web_ui.item_form_dialog`: {enabled, view, size}; a bool is the shorthand for {enabled: <bool>}.
+         *
+         * @var array{enabled?: bool, view?: bool, size?: string}|bool
+         */
+        private array|bool $itemFormDialog = [],
+        /** 2.12.0: nowo-tech/tag-input-bundle is installed (the item dialog's opener pages load its assets). */
+        private bool $tagInputEnabled = false,
+        /** 2.12.0: nowo-tech/password-strength-bundle is installed (the item dialog's opener pages load its script). */
+        private bool $passwordStrengthEnabled = false,
     ) {
+    }
+
+    /**
+     * 2.12.0: whether the create links and the rows' Edit open the item form in the remote dialog
+     * (`web_ui.item_form_dialog.enabled`).
+     */
+    public function itemFormDialog(): bool
+    {
+        return is_bool($this->itemFormDialog) ? $this->itemFormDialog : (bool) ($this->itemFormDialog['enabled'] ?? false);
+    }
+
+    /**
+     * 2.12.0: whether the rows' View opens the read-only item in the dialog too (`web_ui.item_form_dialog.view`, only
+     * with `enabled`).
+     */
+    public function itemFormDialogView(): bool
+    {
+        return $this->itemFormDialog() && is_array($this->itemFormDialog) && (bool) ($this->itemFormDialog['view'] ?? false);
+    }
+
+    /**
+     * 2.12.0: the variables the item templates get on top of the page context: `dialog` (the fragment is rendered) and
+     * `dialogFormId` (the id of its form, null on the page).
+     *
+     * @return array{dialog: bool, dialogFormId: string|null}
+     */
+    public static function itemDialogVariables(bool $dialog): array
+    {
+        return ['dialog' => $dialog, 'dialogFormId' => $dialog ? self::ITEM_DIALOG_FORM_ID : null];
+    }
+
+    /**
+     * 2.12.0: size of the dialog shell (`web_ui.item_form_dialog.size`, `md` or `lg`).
+     */
+    public function itemFormDialogSize(): string
+    {
+        $size = is_array($this->itemFormDialog) ? ($this->itemFormDialog['size'] ?? 'lg') : 'lg';
+
+        return in_array($size, self::ITEM_DIALOG_SIZES, true) ? $size : 'lg';
     }
 
     /**
@@ -198,6 +264,16 @@ final readonly class VaultPages
             'nowo_vault_scope_page_header'      => $this->scopePageHeader,
             'nowo_vault_scope_list_toolbar'     => $this->scopeListToolbar,
             'nowo_vault_empty_note_template'    => $this->emptyNoteTemplate !== '' ? $this->emptyNoteTemplate : null,
+            // 2.12.0: the item dialog shell and its assets on the opener pages (web_ui.item_form_dialog).
+            'nowo_vault_item_form_dialog' => [
+                'enabled' => $this->itemFormDialog(),
+                'view'    => $this->itemFormDialogView(),
+                'size'    => $this->itemFormDialogSize(),
+                'id'      => self::ITEM_DIALOG,
+                // Assets of the fragment on the opener pages (same paths as item_form.html.twig).
+                'tag_input'         => $this->tagInputEnabled,
+                'password_strength' => $this->passwordStrengthEnabled,
+            ],
         ];
     }
 

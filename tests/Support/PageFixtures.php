@@ -47,6 +47,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function assert;
 use function count;
@@ -428,9 +429,9 @@ final class PageFixtures
         ]);
     }
 
-    public static function factory(?VaultPages $pages = null): VaultPageFactory
+    public static function factory(?VaultPages $pages = null, ?TranslatorInterface $translator = null): VaultPageFactory
     {
-        return new VaultPageFactory(self::urlGenerator(), $pages ?? new VaultPages(), new VaultScopeUrlGenerator(self::urlGenerator()));
+        return new VaultPageFactory(self::urlGenerator(), $pages ?? new VaultPages(), new VaultScopeUrlGenerator(self::urlGenerator()), $translator);
     }
 
     /**

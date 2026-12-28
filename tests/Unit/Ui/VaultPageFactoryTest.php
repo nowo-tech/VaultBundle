@@ -231,6 +231,7 @@ final class VaultPageFactoryTest extends TestCase
             'nowo_vault_scope_page_header'      => true,
             'nowo_vault_scope_list_toolbar'     => false,
             'nowo_vault_empty_note_template'    => null,
+            'nowo_vault_item_form_dialog'       => ['enabled' => false, 'view' => false, 'size' => 'lg', 'id' => 'vault-item-dialog', 'tag_input' => false, 'password_strength' => false],
         ], $this->factory->context(['page' => 1]));
     }
 

@@ -128,6 +128,11 @@ vault:
     new_item:
         title: "Elementtyp wählen"
         description: "Wählen Sie die Art des Eintrags, den Sie erstellen möchten."
+    item_dialog:
+        new_title: "Neues Element: %type%"
+        edit_title: "Element bearbeiten"
+        view_title: "Elementdetails"
+        close: "Schließen"
     action:
         new_item: "Neues Element"
         open: Öffnen

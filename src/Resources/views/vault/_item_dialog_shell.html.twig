@@ -1,0 +1,16 @@
+{#
+  2.12.0 (`web_ui.item_form_dialog`): the one remote dialog shell of an opener page (home, items, scope_items, shared,
+  and health with item_form_dialog.view). UiKit's dialogs runtime fills it with the item fragment when an opener
+  (_dialog_openers.html.twig, VaultPageFactory opener attributes) is clicked; never one shell per row. Backdrop close
+  stays off, so a click outside never loses a typed form (Esc and the back gesture still close it).
+  Variables: cfg (nowo_vault_item_form_dialog: {enabled, view, size, id}), bundle. Prints nothing while disabled.
+#}
+{% if cfg.enabled|default(false) %}
+    {{ include(nowo_ui_partial('remote_form_dialog', bundle|default(null)), {
+        id: cfg.id|default('vault-item-dialog'),
+        size: cfg.size|default('lg'),
+        backdrop_close: false,
+        bundle: bundle|default(null),
+        attr: {'data-testid': 'vault-item-dialog'},
+    }, false) }}
+{% endif %}

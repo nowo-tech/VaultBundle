@@ -11,7 +11,7 @@
 {% extends '@NowoUiKit/page/dashboard.html.twig' %}
 {% trans_default_domain 'NowoVaultBundle' %}
 
-{% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% endblock %}
+{% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% block vault_item_dialog_styles %}{{ include('@NowoVaultBundle/vault/_item_dialog_assets.html.twig', {cfg: nowo_vault_item_form_dialog|default({}), kind: 'styles', own_assets: true}) }}{% endblock %}{% endblock %}
 
 {#- 1.18.0 host slot: one host line under the page header (web_ui.host_note_template, or override vault_host_note) -#}
 {% block nowo_ui_page_header %}
@@ -48,8 +48,11 @@
         <div class="{{ nowo_ui_class('card_body', _b) }}">
             <p class="{{ nowo_ui_class('card_intro', _b) }}">{{ 'vault.home.create.description'|trans }}</p>
             <div class="{{ nowo_ui_class('toolbar', _b) }}"{{ nowo_ui_attrs('toolbar', _b) }}>
+                {#- 2.12.0: with web_ui.item_form_dialog the links open the item form in the dialog (the href stays) -#}
+                {% import '@NowoVaultBundle/vault/_dialog_openers.html.twig' as vaultDialog %}
                 {% for type in itemTypes %}
-                    <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ path(routes.item_new.name, {type: type.value}) }}">{{ ('vault.type.' ~ type.value)|trans }}</a>
+                    {% set _new_url = path(routes.item_new.name, {type: type.value}) %}
+                    <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ _new_url }}" data-testid="vault-home-new-{{ type.value }}" {{ vaultDialog.new_item(type.value, _new_url, nowo_vault_item_form_dialog|default({})) }}>{{ ('vault.type.' ~ type.value)|trans }}</a>
                 {% endfor %}
             </div>
         </div>
@@ -69,7 +72,9 @@
 
 {% block nowo_ui_modals %}
     {{ parent() }}
+    {#- 2.12.0: the one item dialog shell (web_ui.item_form_dialog) -#}
+    {% block vault_item_dialog_shell %}{{ include('@NowoVaultBundle/vault/_item_dialog_shell.html.twig', {cfg: nowo_vault_item_form_dialog|default({}), bundle: page.bundle}) }}{% endblock %}
     {{ include(nowo_ui_partial('remote_form_dialog', page.bundle), {id: 'vault-password-generator', size: 'md', bundle: page.bundle, attr: {'data-testid': 'vault-password-generator'}}, false) }}
 {% endblock %}
 
-{% block nowo_ui_scripts %}{{ parent() }}<script type="module" src="{{ asset('vault.js', 'nowo_vault') }}"></script>{% endblock %}
+{% block nowo_ui_scripts %}{{ parent() }}{% block vault_item_dialog_assets %}{{ include('@NowoVaultBundle/vault/_item_dialog_assets.html.twig', {cfg: nowo_vault_item_form_dialog|default({}), kind: 'scripts', own_assets: true}) }}{% endblock %}<script type="module" src="{{ asset('vault.js', 'nowo_vault') }}"></script>{% endblock %}

@@ -270,6 +270,8 @@ final class VaultExtension extends Extension implements PrependExtensionInterfac
         $container->setParameter('nowo_vault.web_ui.scope_list_toolbar', (bool) $config['web_ui']['scope_list_toolbar']);
         $container->setParameter('nowo_vault.web_ui.empty_note_template', $config['web_ui']['empty_note_template']);
         $container->setParameter('nowo_vault.web_ui.share_secret_route', $config['web_ui']['share_secret_route']);
+        // 2.12.0: the item form in a remote dialog (markup only; the fragment answers are always on).
+        $container->setParameter('nowo_vault.web_ui.item_form_dialog', $config['web_ui']['item_form_dialog']);
         $container->setParameter('nowo_vault.sharing.enabled', (bool) $config['sharing']['enabled']);
         // 1.18.0 database.conditional_mapping: the entities / tables of disabled features (ConditionalMappingPass).
         $unmappedClasses = [];

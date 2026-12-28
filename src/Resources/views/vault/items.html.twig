@@ -14,7 +14,7 @@
 {% extends '@NowoUiKit/page/list.html.twig' %}
 {% trans_default_domain 'NowoVaultBundle' %}
 
-{% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% endblock %}
+{% block nowo_ui_styles %}{{ parent() }}<link rel="stylesheet" href="{{ asset('vault.css', 'nowo_vault') }}">{% block vault_item_dialog_styles %}{{ include('@NowoVaultBundle/vault/_item_dialog_assets.html.twig', {cfg: nowo_vault_item_form_dialog|default({}), kind: 'styles', own_assets: true}) }}{% endblock %}{% endblock %}
 
 {#- 1.18.0 host slot: one host line under the page header (web_ui.host_note_template, or override vault_host_note) -#}
 {% block nowo_ui_page_header %}
@@ -124,6 +124,8 @@
 {#- 2.2 (web_ui.header_actions: page_actions): the item type chooser opened by the "New item" header action -#}
 {% block nowo_ui_modals %}
     {{ parent() }}
+    {#- 2.12.0: the one item dialog shell (web_ui.item_form_dialog) -#}
+    {% block vault_item_dialog_shell %}{{ include('@NowoVaultBundle/vault/_item_dialog_shell.html.twig', {cfg: nowo_vault_item_form_dialog|default({}), bundle: page.bundle}) }}{% endblock %}
     {#- the one confirm dialog of the folder and tag chips (filled from the chip toggle when it opens) -#}
     {% if folderActions|default([]) is not empty or tagActions|default([]) is not empty %}
         {{ include(nowo_ui_partial('confirm_shared', page.bundle), {id: 'vault-chips-confirm', bundle: page.bundle, nowo_ui_page_type: nowo_ui_page_type|default(null)}, false) }}
@@ -131,4 +133,4 @@
     {{ include('@NowoVaultBundle/vault/_new_item_dialog.html.twig', {choices: newItemChoices|default([]), bundle: page.bundle}) }}
 {% endblock %}
 
-{% block nowo_ui_scripts %}{{ parent() }}<script type="module" src="{{ asset('vault.js', 'nowo_vault') }}"></script>{% endblock %}
+{% block nowo_ui_scripts %}{{ parent() }}{% block vault_item_dialog_assets %}{{ include('@NowoVaultBundle/vault/_item_dialog_assets.html.twig', {cfg: nowo_vault_item_form_dialog|default({}), kind: 'scripts', own_assets: true}) }}{% endblock %}<script type="module" src="{{ asset('vault.js', 'nowo_vault') }}"></script>{% endblock %}

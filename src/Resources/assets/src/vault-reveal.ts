@@ -5,7 +5,55 @@
  * and an empty value. A hidden [data-vault-reveal] element gives the reveal endpoint (field placeholder FIELD), the
  * per-item CSRF token and the button labels. "Show" POSTs to the endpoint and puts the value in the input; "Hide"
  * empties it again (an empty secret field keeps the stored value on save). Values are wiped on pagehide.
+ *
+ * 2.12.0: the bindings take any root (the document, or the item dialog's content) and an optional AbortSignal. They are
+ * idempotent per root (data-vault-reveal-bound), and every listener is registered with the signal; aborting it wipes the
+ * revealed values, clears the auto-hide timers and removes the listeners (the item dialog aborts on close).
  */
+
+/** 2.12.0: marks a root whose reveal buttons / strength feedback are bound (idempotent binding). */
+export const REVEAL_BOUND_ATTRIBUTE = 'data-vault-reveal-bound';
+
+/** The document of a root (the root itself, or the node's owner document). */
+function documentOf(root: ParentNode): Document {
+    return root instanceof Document ? root : ((root as Node).ownerDocument ?? document);
+}
+
+/**
+ * The element that carries the bound marker of a root: the root itself when it is an element (the item dialog's
+ * content), else (a Document) the given element of the page (the reveal element, the item form), which a new page body
+ * replaces together with its marker.
+ */
+function markerOf(root: ParentNode, fallback: Element | null): Element | null {
+    return root instanceof Element ? root : fallback;
+}
+
+/** Whether `name` is already bound on `marker`; marks it otherwise (a marker holds a space-separated list). */
+function claim(marker: Element | null, name: string): boolean {
+    if (!marker) {
+        return true;
+    }
+    const bound = (marker.getAttribute(REVEAL_BOUND_ATTRIBUTE) ?? '').split(' ').filter((entry) => entry !== '');
+    if (bound.includes(name)) {
+        return false;
+    }
+    marker.setAttribute(REVEAL_BOUND_ATTRIBUTE, [...bound, name].join(' '));
+
+    return true;
+}
+
+/** Drops `name` from the bound marker (the binding was aborted: binding again is allowed). */
+function release(marker: Element | null, name: string): void {
+    const bound = (marker?.getAttribute(REVEAL_BOUND_ATTRIBUTE) ?? '').split(' ').filter((entry) => entry !== '' && entry !== name);
+    if (!marker) {
+        return;
+    }
+    if (bound.length === 0) {
+        marker.removeAttribute(REVEAL_BOUND_ATTRIBUTE);
+    } else {
+        marker.setAttribute(REVEAL_BOUND_ATTRIBUTE, bound.join(' '));
+    }
+}
 
 /** Reveal endpoint, CSRF token and labels read from the page. */
 export interface RevealConfig {
@@ -220,16 +268,22 @@ function notifyValueChange(input: SecretInput): void {
 }
 
 /**
- * Bind the strength feedback visibility of every PasswordStrength field of the vault item form.
+ * Bind the strength feedback visibility of every PasswordStrength field of the vault item form under `root` (2.12.0:
+ * any root, idempotent per root, listeners removed when `signal` aborts).
  */
-export function bindStrengthFeedback(root: Document = document): void {
+export function bindStrengthFeedback(root: ParentNode = document, signal?: AbortSignal): void {
+    const marker = markerOf(root, root.querySelector('.vault-form'));
+    if (signal?.aborted || !claim(marker, 'strength')) {
+        return;
+    }
+    signal?.addEventListener('abort', () => release(marker, 'strength'), { once: true });
     root.querySelectorAll('.vault-form [data-password-strength-field] input').forEach((element) => {
         const input = element as HTMLInputElement;
         if (input.type === 'hidden') {
             return;
         }
         syncStrengthFeedback(input);
-        input.addEventListener('input', () => syncStrengthFeedback(input));
+        input.addEventListener('input', () => syncStrengthFeedback(input), { signal });
     });
 }
 
@@ -253,24 +307,38 @@ function conceal(input: SecretInput, button: HTMLButtonElement, config: RevealCo
 }
 
 /**
- * Add a Show / Hide button and a Copy button for every secret input of the page (1.18.0: icon buttons in a row under
+ * Add a Show / Hide button and a Copy button for every secret input under `root` (1.18.0: icon buttons in a row under
  * the input when the page provides the templates).
  *
- * @returns the bound inputs
+ * 2.12.0: `root` is the document or the item dialog's content; the configuration, templates and inputs are read from
+ * that root only. A second call on the same root does nothing (no duplicate buttons). Every listener, including the
+ * visibilitychange / close / pagehide wipe, is registered with `signal`; aborting it wipes the revealed values, clears
+ * the auto-hide timers and removes the listeners.
+ *
+ * @returns the bound inputs (empty when nothing was bound)
  */
-export function bindRevealButtons(root: Document = document): SecretInput[] {
+export function bindRevealButtons(root: ParentNode = document, signal?: AbortSignal): SecretInput[] {
+    if (signal?.aborted) {
+        return [];
+    }
     const config = readRevealConfig(root);
-    if (!config) {
+    const marker = markerOf(root, root.querySelector('[data-vault-reveal]'));
+    if (!config || !claim(marker, 'reveal')) {
         return [];
     }
 
+    const doc = documentOf(root);
+    const view = doc.defaultView ?? window;
     const extras = readRevealExtras(root);
     const templates = readRevealTemplates(root);
     const timers = new Map<SecretInput, ReturnType<typeof setTimeout>>();
+    const pairs: Array<{ input: SecretInput; button: HTMLButtonElement }> = [];
+    const listen = { signal };
     const inputs = Array.from(root.querySelectorAll('[data-vault-secret-field]')) as SecretInput[];
     inputs.forEach((input) => {
         const field = input.dataset.vaultSecretField as string;
-        const button = createButton(root, templates?.view, config.showLabel);
+        const button = createButton(doc, templates?.view, config.showLabel);
+        pairs.push({ input, button });
         button.dataset.vaultRevealButton = field;
         button.setAttribute('aria-pressed', 'false');
         if (input instanceof HTMLInputElement) {
@@ -279,6 +347,7 @@ export function bindRevealButtons(root: Document = document): SecretInput[] {
 
         button.addEventListener('click', async () => {
             if (button.getAttribute('aria-pressed') === 'true') {
+                clearTimeout(timers.get(input));
                 conceal(input, button, config, templates);
 
                 return;
@@ -286,6 +355,10 @@ export function bindRevealButtons(root: Document = document): SecretInput[] {
 
             try {
                 const value = await fetchSecretField(config, field);
+                // 2.12.0: the dialog closed (binding aborted) while the request was in flight: never show the value.
+                if (signal?.aborted) {
+                    return;
+                }
                 input.value = value;
                 if (input instanceof HTMLInputElement && input.type === 'password') {
                     input.type = 'text';
@@ -300,22 +373,26 @@ export function bindRevealButtons(root: Document = document): SecretInput[] {
             } catch {
                 setButtonLabel(button, config.errorLabel);
             }
-        });
+        }, listen);
 
         // 1.16.0: Copy writes to the clipboard without putting the value in the page.
-        const copy = createButton(root, templates?.copy, extras.copyLabel);
+        const copy = createButton(doc, templates?.copy, extras.copyLabel);
         copy.dataset.vaultCopyButton = field;
         copy.addEventListener('click', async () => {
             try {
-                await navigator.clipboard.writeText(await fetchSecretField(config, field, 'copy'));
+                const value = await fetchSecretField(config, field, 'copy');
+                if (signal?.aborted) {
+                    return;
+                }
+                await navigator.clipboard.writeText(value);
                 setButtonLabel(copy, extras.copiedLabel);
             } catch {
                 setButtonLabel(copy, config.errorLabel);
             }
-        });
+        }, listen);
 
         if (templates) {
-            const row = root.createElement('div');
+            const row = doc.createElement('div');
             row.className = 'vault-secret-actions';
             row.append(button, copy);
             actionsAnchor(input).insertAdjacentElement('afterend', row);
@@ -330,31 +407,36 @@ export function bindRevealButtons(root: Document = document): SecretInput[] {
         const url = extras.attachmentUrl;
         attachment.addEventListener('click', async () => {
             try {
-                await downloadAttachment(config, url, root);
+                // The temporary link goes to document.body; the object URL is revoked right away.
+                await downloadAttachment(config, url, doc);
             } catch {
                 attachment.textContent = config.errorLabel;
             }
-        });
+        }, listen);
     }
 
+    // 2.12.0: only the inputs bound here (never another root's input with the same field name).
     const wipe = (): void => {
-        root.querySelectorAll('[data-vault-reveal-button]').forEach((button) => {
-            const input = root.querySelector(`[data-vault-secret-field="${(button as HTMLElement).dataset.vaultRevealButton}"]`) as SecretInput | null;
-            if (input) {
-                conceal(input, button as HTMLButtonElement, config, templates);
-            }
-        });
+        timers.forEach((timer) => clearTimeout(timer));
+        timers.clear();
+        pairs.forEach(({ input, button }) => conceal(input, button, config, templates));
     };
     // 1.16.0: also wipe when the tab is hidden or a surrounding dialog closes.
-    root.addEventListener('visibilitychange', () => {
-        if (root.visibilityState === 'hidden') {
+    doc.addEventListener('visibilitychange', () => {
+        if (doc.visibilityState === 'hidden') {
             wipe();
         }
-    });
-    root.addEventListener('close', wipe, true);
+    }, listen);
+    doc.addEventListener('close', wipe, { capture: true, signal });
 
     // Never leave a revealed value in a page the browser could keep (bfcache) or restore.
-    window.addEventListener('pagehide', wipe);
+    view.addEventListener('pagehide', wipe, listen);
+
+    // 2.12.0: aborting the binding (the item dialog closed or re-rendered) wipes first, then the listeners are gone.
+    signal?.addEventListener('abort', () => {
+        wipe();
+        release(marker, 'reveal');
+    }, { once: true });
 
     return inputs;
 }

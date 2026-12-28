@@ -13,6 +13,7 @@
 - [Personal data and decrypted export (1.16.0)](#personal-data-and-decrypted-export-1160)
 - [Catalogue leakage](#catalogue-leakage)
 - [Item limits and extension tokens (2.5.0)](#item-limits-and-extension-tokens-250)
+- [Item form in a dialog (2.12.0)](#item-form-in-a-dialog-2120)
 - [Client services (2.9.0)](#client-services-290)
 - [Client API (2.10.0)](#client-api-2100)
 - [Logging](#logging)
@@ -62,6 +63,15 @@ Default: **creator-only**. Extend via:
 ## Secret fields
 
 Since 1.15.2 no decrypted secret reaches the item HTML. Secret fields per type: login `password`, `note`; secure note `content`, `note`; card `cardNumber`, `cvv`, `cardPin`, `note`; contact `note`; identity documents `documentNumber`, `note`. They render empty (placeholder "stored value hidden"); an empty submit keeps the stored value, **Clear stored values** empties it. A value is returned only by `POST <item_reveal>` (`/tools/vault/items/{id}/reveal/{field}`): CSRF token `vault_reveal_<item id>` in `X-CSRF-Token`, View access on the item, a secret field of the item type (anything else 404), `security.secret_access_rate_limit` per user, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`. Each reveal dispatches `VaultEvents::ITEM_REVEALED` (ids, field names, channel; never the value); the browser extension `/logins` dispatches it once per returned credential (channel `extension`) and shares the same per-user budget (one bucket for both channels; one `/logins` call is one unit, whatever the number of credentials it returns). The bucket is keyed by user id, or by user identifier when the user object has no id. The limit is best effort: it needs a cache pool shared by all workers and persistent, and concurrent requests can slightly exceed it. Every bundle response carries `Cache-Control: no-store, private`, `Pragma: no-cache` and `X-Content-Type-Options: nosniff`.
+
+Browser autofill and password managers (2.12.0): the item form and its descriptive fields carry `autocomplete="off"`
+(they describe someone else's account, not the signed-in user). `password`, `cvv` and `cardPin` carry
+`autocomplete="new-password"`, because Chrome ignores `off` on password fields and would otherwise fill the user's own
+login for this site into a stored item, or offer to save a stored item as this site's password. Every secret field and the
+username carry `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`. The secret text
+fields (`secureNote`, `cardNumber`, `documentNumber`, `note`) carry `spellcheck="false"`, `autocapitalize="none"` and
+`autocorrect="off"`, so an enhanced (cloud) spellchecker never receives a secret. These are hints: a browser or an
+extension may still ignore them.
 
 Sharing fails closed: without a `GRANT_LIST_QUERY` listener listing grantees nobody can be granted (`security.allow_unlisted_grantees: true` restores the unsafe free-text form). `security.deny_status: 404` hides whether an item or folder exists from users without access.
 
@@ -179,6 +189,33 @@ Accepted residual **R5**: catalogue metadata is disclosed to scope members, by d
 | A user lists or revokes another user's extension tokens | The token port reads the user's tokens with an exact owner check (PHP `===` after the query) and deletes only those ids; another user's id, an unknown id and an id already gone all answer `false` |
 | Token secrets leave through the port or its event | Views and `EXTENSION_TOKEN_REVOKED` hold ids and dates only; the hash is never selected |
 
+
+## Item form in a dialog (2.12.0)
+
+`web_ui.item_form_dialog` only changes markup; the item routes answer the fragment to a request with the dialog header
+whatever the option says. The header is a custom request header: another site cannot send it without a CORS preflight,
+and it only changes the layout, never access.
+
+- **Same access, same data.** The fragment is the same Symfony form and view model as the page: the same access checks
+  (`denyUnlessItemAccess`, 404 for an item of another scope on a host mount, the read-only fragment for a read grant and
+  403 on its POST, 404 for a trashed item), the same `clearSecrets()` (secrets render empty with a placeholder and
+  `data-vault-secret-field`; `PasswordType` fields are `always_empty`), and the same per-item reveal token. On a 422 the
+  text secret fields echo what the user submitted, as the page does. A test pins that the fragment holds no stored secret
+  and marks the same secret fields as the page.
+- **CSRF unchanged.** The form's own token; an invalid token is a root error and 422, nothing is saved. No GET writes.
+- **Headers.** Every answer (page, fragment, 204, 303, 409, 422) carries `Vary: <dialog header>`, and
+  `Cache-Control: no-store, private`, `Pragma: no-cache`, `Expires: 0` and `X-Content-Type-Options: nosniff` from
+  `VaultNoStoreResponseListener`; the 204 is `no-store` itself.
+- **Redirects.** Only through UiKit's `RemoteDialogResponder::redirect()`, with URLs generated by the router or the scope
+  URL generator; no target is read from the request, and the responder throws on any URL outside the request's origin.
+  UiKit's client follows path-absolute targets only.
+- **Nothing left after close.** On the dialog's `close` (capture, before UiKit empties the body) and on
+  `nowo-ui:remote-form:closed`, vault.js wipes every revealed value (empty value, masked type, `aria-pressed=false`),
+  clears the auto-hide timers and aborts the binding, which removes every listener (`visibilitychange`, `pagehide`,
+  `close`, the buttons). A reveal answered after the close is dropped. The binding is scoped to the dialog content and
+  idempotent, so re-renders after a 422 add no listeners. Nothing is kept in a cache, `sessionStorage` or history.
+  **Limit:** JavaScript strings already fetched cannot be zeroed; they are only dropped for garbage collection.
+- **Worker mode.** The fragment path keeps no state in services (the responder and the factory are stateless).
 
 ## Client services (2.9.0)
 

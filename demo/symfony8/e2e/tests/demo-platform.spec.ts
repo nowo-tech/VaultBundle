@@ -103,7 +103,11 @@ function demoPlatformRules(): string[] {
 
 const PAGES: PageEntry[] = ['/tools/vault', '/tools/vault/items', '/tools/vault/shared', '/tools/vault/trash'];
 
-const BUNDLE_OWNED: Array<{ path: RegExp; rule: RegExp }> = [];
+const BUNDLE_OWNED: Array<{ path: RegExp; rule: RegExp }> = [
+  // 2.12.0 (web_ui.item_form_dialog): the opener pages load tag-input.js for the item dialog, and nowo-tech/tag-input-bundle
+  // injects its Tagify stylesheet as a <style> from that script (as on the item page). Owned by that bundle.
+  { path: /^\/tools\/vault(\/items|\/shared)?$/, rule: /^style-element$/ },
+];
 
 /** Findings on a bundle's own page are reported as bundle-owned (not patched in the demo): they are filtered here, by path and rule. */
 function demo(url: string, issues: string[]): string[] {

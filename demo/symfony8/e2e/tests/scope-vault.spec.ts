@@ -20,19 +20,22 @@ test.describe('Project vault (scope mount)', () => {
     await page.goto('/projects/1/vault');
     const menu = page.getByTestId('demo-page-actions');
 
-    // New item from the host menu: the type chooser dialog, then the item form on the mount.
+    // New item from the host menu: the type chooser dialog, then (2.12.0) the item form in the item dialog.
     await menu.getByTestId('vault-new-item').click();
     const chooser = page.locator('dialog#vault-new-item-dialog');
     await expect(chooser).toBeVisible();
     await chooser.getByTestId('vault-scope-new-login').click();
-    await expect(page).toHaveURL(/\/projects\/1\/vault\/items\/new\/login/);
-    await expect(page.getByTestId('demo-project-header')).toBeVisible();
-    await page.locator('input[name="vault_item_form[title]"]').fill(`Demo portal login ${suffix}`);
-    await page.locator('input[name="vault_item_form[password]"]').fill(`not-a-secret-fixture-${suffix}`);
-    await page.getByRole('button', { name: 'Save' }).click();
+    const itemDialog = page.locator('dialog#vault-item-dialog');
+    await expect(itemDialog.locator('input[name="vault_item_form[title]"]')).toBeVisible();
+    await expect(chooser).toBeHidden();
+    await expect(page).toHaveURL(/\/projects\/1\/vault$/);
+    await itemDialog.locator('input[name="vault_item_form[title]"]').fill(`Demo portal login ${suffix}`);
+    await itemDialog.locator('input[name="vault_item_form[password]"]').fill(`Not-a-secret-fixture-${suffix}1!`);
+    await itemDialog.getByRole('button', { name: 'Save' }).click();
+    await expect(itemDialog).toBeHidden();
     await expect(page).toHaveURL(/\/projects\/1\/vault(\?.*)?$/);
     await expect(page.locator('table a', { hasText: `Demo portal login ${suffix}` })).toBeVisible();
-    await expect(page.locator('body')).not.toContainText(`not-a-secret-fixture-${suffix}`);
+    await expect(page.locator('body')).not.toContainText(`Not-a-secret-fixture-${suffix}1!`);
 
     // One toolbar card; the list card repeats "New item" (same dialog).
     const toolbar = page.getByTestId('vault-scope-toolbar');

@@ -30,6 +30,9 @@ use const E_USER_DEPRECATED;
 #[CoversClass(VaultPages::class)]
 final class LayoutContractTest extends TestCase
 {
+    /** 2.12.0: `nowo_vault_item_form_dialog` while `web_ui.item_form_dialog` is off. */
+    private const ITEM_FORM_DIALOG_OFF = ['enabled' => false, 'view' => false, 'size' => 'lg', 'id' => 'vault-item-dialog', 'tag_input' => false, 'password_strength' => false];
+
     public const LAYOUTS = [
         // A host layout written for 1.x: title, stylesheets, body, javascripts
         'legacy/plain.html.twig' => '<header data-host="plain"><title>{% block title %}{% endblock %}</title>{% block stylesheets %}<link data-host-css>{% endblock %}</header>'
@@ -67,7 +70,7 @@ final class LayoutContractTest extends TestCase
         $pages = new VaultPages('canonical.html.twig', $twig);
 
         self::assertSame('canonical.html.twig', $pages->layout());
-        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true, 'nowo_vault_scope_context_template' => null, 'nowo_vault_scope_page_header' => true, 'nowo_vault_scope_list_toolbar' => false, 'nowo_vault_empty_note_template' => null], $pages->context([]));
+        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true, 'nowo_vault_scope_context_template' => null, 'nowo_vault_scope_page_header' => true, 'nowo_vault_scope_list_toolbar' => false, 'nowo_vault_empty_note_template' => null, 'nowo_vault_item_form_dialog' => self::ITEM_FORM_DIALOG_OFF], $pages->context([]));
 
         $html = $twig->render('@NowoVaultBundle/vault/trash.html.twig', PageFixtures::trash(false, PageFixtures::factory($pages)));
         self::assertStringContainsString('<div data-host-canonical><title>Trash</title>', $html);
@@ -99,7 +102,7 @@ final class LayoutContractTest extends TestCase
 
         $noTwig = new VaultPages('legacy/plain.html.twig');
         self::assertSame('legacy/plain.html.twig', $noTwig->layout());
-        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true, 'nowo_vault_scope_context_template' => null, 'nowo_vault_scope_page_header' => true, 'nowo_vault_scope_list_toolbar' => false, 'nowo_vault_empty_note_template' => null], $noTwig->context([]));
+        self::assertSame(['nowo_vault_host_note_template' => null, 'nowo_vault_sharing_enabled' => true, 'nowo_vault_scope_context_template' => null, 'nowo_vault_scope_page_header' => true, 'nowo_vault_scope_list_toolbar' => false, 'nowo_vault_empty_note_template' => null, 'nowo_vault_item_form_dialog' => self::ITEM_FORM_DIALOG_OFF], $noTwig->context([]));
 
         self::assertNull((new VaultPages(''))->layout());
         self::assertNull((new VaultPages())->layout());

@@ -40,6 +40,8 @@ nowo_vault:
         enabled: true
     web_ui:
         header_actions: page_actions
+        # 2.12.0: new / edit / view open the item form in a dialog (the links keep their href).
+        item_form_dialog: { enabled: true, view: true }
         scope_context_template: vault/scope_context.html.twig
         scope_page_header: false
         scope_list_toolbar: true

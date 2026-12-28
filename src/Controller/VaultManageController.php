@@ -370,6 +370,8 @@ final class VaultManageController extends AbstractController
             'password_policy' => $itemType === VaultItemType::Login ? $this->passwordPolicyResolver?->forOwner(VaultOwner::user($user)) : null,
         ]);
         $form->handleRequest($request);
+        // 2.12.0: a dialog request (UiKit remote form, `X-Nowo-Dialog` or the configured header) gets the fragment.
+        $dialog = $this->dialog()->isDialog($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             $payload = $this->mergeAttachmentIntoPayload($data->toPayload(), $itemType, $request);
@@ -389,15 +391,15 @@ final class VaultManageController extends AbstractController
                 // 2.5.0: ITEM_CREATE_CHECK refused it (e.g. the plan's item limit): the form again, 422, nothing saved.
                 $form->addError(new FormError($this->translator->trans('vault.flash.item_create_denied', [], 'NowoVaultBundle')));
 
-                return $this->renderItemPage($form, $itemType, null, false, false, $folders, $data->folder?->getId());
+                return $this->renderItemPage($form, $itemType, null, false, false, $folders, $data->folder?->getId(), dialog: $dialog);
             }
 
             $this->addFlash('success', $this->translator->trans('vault.flash.item_created', [], 'NowoVaultBundle'));
 
-            return $this->redirectToItems($data->folder);
+            return $this->redirectAfterSave($request, $this->itemsUrl($data->folder));
         }
 
-        return $this->renderItemPage($form, $itemType, null, false, false, $folders, $data->folder?->getId());
+        return $this->renderItemPage($form, $itemType, null, false, false, $folders, $data->folder?->getId(), dialog: $dialog);
     }
 
     /**
@@ -418,8 +420,13 @@ final class VaultManageController extends AbstractController
         return $this->renderItemForm($request, $id, viewMode: true);
     }
 
-    private function renderItemForm(?Request $request, string $id, bool $viewMode): Response
+    /**
+     * @param bool $dialog 2.12.0: render the dialog fragment (`_item_form_dialog.html.twig`) instead of the page
+     * @param string|null $rootError 2.12.0: an error of the whole form (the edit conflict inside a dialog)
+     */
+    private function renderItemForm(?Request $request, string $id, bool $viewMode, ?bool $dialog = null, ?string $rootError = null): Response
     {
+        $dialog ??= $request instanceof Request && $this->dialog()->isDialog($request);
         $this->denyUnlessFeature('access');
 
         $item = $this->findItemOr404($id);
@@ -483,6 +490,10 @@ final class VaultManageController extends AbstractController
             'edit_token' => !$viewMode && !$readOnly ? VaultItemEditToken::of($item) : null,
         ]);
 
+        if ($rootError !== null) {
+            $form->addError(new FormError($rootError));
+        }
+
         if (!$viewMode && $request instanceof Request) {
             $form->handleRequest($request);
         }
@@ -526,22 +537,22 @@ final class VaultManageController extends AbstractController
                     }
                 });
             } catch (VaultItemChangedException) {
-                return $this->itemChangedResponse($id);
+                return $this->itemChangedResponse($id, $dialog);
             }
 
             $this->addFlash('success', $this->translator->trans('vault.flash.item_updated', [], 'NowoVaultBundle'));
 
             if ($scope !== null && isset($this->routes()['scope_items'])) {
                 // 2.7: back to the scope list on its host mount when one serves the scope.
-                return $this->redirect($this->scopeUrlGenerator($this->scopeUrls)->generate($this->routes(), 'scope_items', $scope));
+                return $this->redirectAfterSave($request, $this->scopeUrlGenerator($this->scopeUrls)->generate($this->routes(), 'scope_items', $scope));
             }
 
-            return $this->redirectToItems($canOrganise ? $data->folder : null);
+            return $this->redirectAfterSave($request, $this->itemsUrl($canOrganise ? $data->folder : null));
         }
 
         $hasAttachment = is_string($payload['attachmentContent'] ?? null) && $payload['attachmentContent'] !== '';
 
-        return $this->renderItemPage($form, $item->getItemType(), $item, $readOnly, $viewMode, $folders, $item->getFolder()?->getId(), $storedSecrets, $hasAttachment, $scope);
+        return $this->renderItemPage($form, $item->getItemType(), $item, $readOnly, $viewMode, $folders, $item->getFolder()?->getId(), $storedSecrets, $hasAttachment, $scope, $dialog);
     }
 
     /**
@@ -595,13 +606,19 @@ final class VaultManageController extends AbstractController
     /**
      * 1.20: the edit page of the current item, 409 with `X-Error-Code: VAULT_ITEM_CHANGED`, after a save refused because
      * someone else saved the item after the page was opened (nothing of this save was written).
+     *
+     * 2.12.0, inside a dialog: 422 (UiKit re-renders only 422 / 200 fragments), the message as a root form error instead
+     * of a flash (a flash would show on the next page load), the current item and a new edit token; the same header.
      */
-    private function itemChangedResponse(string $id): Response
+    private function itemChangedResponse(string $id, bool $dialog = false): Response
     {
-        $this->addFlash('error', $this->translator->trans('vault.flash.item_changed', [], 'NowoVaultBundle'));
-        $response = $this->renderItemForm(null, $id, viewMode: false);
+        $message = $this->translator->trans('vault.flash.item_changed', [], 'NowoVaultBundle');
+        if (!$dialog) {
+            $this->addFlash('error', $message);
+        }
+        $response = $this->renderItemForm(null, $id, false, $dialog, $dialog ? $message : null);
         // @igor-ignore - Fresh per-request Response built just above; not shared worker state.
-        $response->setStatusCode(Response::HTTP_CONFLICT);
+        $response->setStatusCode($dialog ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_CONFLICT);
         // @igor-ignore - Fresh per-request Response built just above; not shared worker state.
         $response->headers->set(VaultConflictListener::ERROR_CODE_HEADER, VaultItemChangedException::CODE);
 
@@ -615,13 +632,14 @@ final class VaultManageController extends AbstractController
      * @param list<VaultFolder> $folders
      * @param list<string> $revealFields secret payload keys with a stored value (the reveal buttons)
      */
-    private function renderItemPage(FormInterface $form, VaultItemType $itemType, ?VaultItem $item, bool $readOnly, bool $viewMode, array $folders, ?string $activeFolder, array $revealFields = [], bool $hasAttachment = false, ?string $scope = null): Response
+    private function renderItemPage(FormInterface $form, VaultItemType $itemType, ?VaultItem $item, bool $readOnly, bool $viewMode, array $folders, ?string $activeFolder, array $revealFields = [], bool $hasAttachment = false, ?string $scope = null, bool $dialog = false): Response
     {
         $routes = $this->routes();
         $pages  = $this->pages();
         $view   = $form->createView();
 
-        return $this->renderForm($form, $this->templates()['item_form'], $pages->context([
+        // 2.12.0: the same view model and variables for the page and the dialog fragment (no more secrets in either).
+        return $this->dialog()->fragment($this->renderForm($form, $this->itemFormTemplate($dialog), $pages->context([
             'page'                    => $pages->itemForm($routes, $view, $itemType, $item, $readOnly, $activeFolder, $this->tagInputEnabled ? [VaultPages::ITEM_FORM_THEME] : [], $scope !== null && isset($routes['scope_items']) ? $this->scopeUrlGenerator($this->scopeUrls)->generate($routes, 'scope_items', $scope) : null),
             'form'                    => $view,
             'itemType'                => $itemType,
@@ -639,7 +657,36 @@ final class VaultManageController extends AbstractController
             'hasAttachment' => $hasAttachment,
             // 2.7: a scope item's page carries its scope (the owner context slot of the scope pages).
             'scope' => $scope,
-        ]));
+        ] + VaultPages::itemDialogVariables($dialog))));
+    }
+
+    /**
+     * 2.12.0: `web_ui.templates.item_form_dialog` for a dialog request, else `web_ui.templates.item_form`.
+     */
+    private function itemFormTemplate(bool $dialog): string
+    {
+        $templates = $this->templates();
+
+        return $dialog ? ($templates['item_form_dialog'] ?? VaultPages::TEMPLATES['item_form_dialog']) : $templates['item_form'];
+    }
+
+    /**
+     * 2.12.0: UiKit's remote dialog responder (the container's, which honours the configured header names; the
+     * defaults on a hand-built controller). Stateless.
+     */
+    private function dialog(): RemoteDialogResponder
+    {
+        return $this->remoteDialog ?? new RemoteDialogResponder();
+    }
+
+    /**
+     * 2.12.0: after a save, 303 to `$url` for the page, 204 + `X-Nowo-Redirect` for a dialog request (both with `Vary`).
+     * `$url` is always generated by the router or the scope URL generator (never read from the request); the responder
+     * throws on any URL outside the request's origin.
+     */
+    private function redirectAfterSave(Request $request, string $url): Response
+    {
+        return $this->dialog()->redirect($url, Response::HTTP_SEE_OTHER, $request);
     }
 
     /**
@@ -913,7 +960,7 @@ final class VaultManageController extends AbstractController
 
     private function passwordGeneratorDialog(Request $request): Response
     {
-        $responder = $this->remoteDialog ?? new RemoteDialogResponder();
+        $responder = $this->dialog();
         if (!$responder->isDialog($request)) {
             return $this->redirectToRoute($this->routes()['index']['name']);
         }
@@ -1048,9 +1095,12 @@ final class VaultManageController extends AbstractController
         }
     }
 
-    private function redirectToItems(?VaultFolder $folder): RedirectResponse
+    /**
+     * The items list URL (in the folder, when given).
+     */
+    private function itemsUrl(?VaultFolder $folder): string
     {
-        return $this->redirectToRoute(
+        return $this->generateUrl(
             $this->routes()['items']['name'],
             $folder instanceof VaultFolder ? ['folder' => $folder->getId()] : [],
         );
@@ -1257,11 +1307,11 @@ final class VaultManageController extends AbstractController
     }
 
     /**
-     * @return array{layout: string, home: string, items: string, item_form: string, trash: string, shared: string, share: string, index?: string}
+     * @return array{layout: string, home: string, items: string, item_form: string, item_form_dialog?: string, trash: string, shared: string, share: string, index?: string}
      */
     private function templates(): array
     {
-        /* @var array{layout: string, home: string, items: string, item_form: string, trash: string, shared: string, share: string, index?: string} */
+        /* @var array{layout: string, home: string, items: string, item_form: string, item_form_dialog?: string, trash: string, shared: string, share: string, index?: string} */
         return $this->runtimeConfig->get()['templates'];
     }
 

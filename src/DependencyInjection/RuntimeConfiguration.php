@@ -250,6 +250,7 @@ final class RuntimeConfiguration implements ConfigurationInterface
                         ->scalarNode('items')->defaultValue('@NowoVaultBundle/vault/items.html.twig')->end()
                         ->scalarNode('index')->defaultValue('@NowoVaultBundle/vault/home.html.twig')->end()
                         ->scalarNode('item_form')->defaultValue('@NowoVaultBundle/vault/item_form.html.twig')->end()
+                        ->scalarNode('item_form_dialog')->defaultValue('@NowoVaultBundle/vault/_item_form_dialog.html.twig')->end()
                         ->scalarNode('trash')->defaultValue('@NowoVaultBundle/vault/trash.html.twig')->end()
                         ->scalarNode('shared')->defaultValue('@NowoVaultBundle/vault/shared.html.twig')->end()
                         ->scalarNode('share')->defaultValue('@NowoVaultBundle/vault/share.html.twig')->end()

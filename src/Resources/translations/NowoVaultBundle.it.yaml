@@ -128,6 +128,11 @@ vault:
     new_item:
         title: "Scegli il tipo di elemento"
         description: "Scegli il tipo di voce che vuoi creare."
+    item_dialog:
+        new_title: "Nuovo elemento: %type%"
+        edit_title: "Modifica elemento"
+        view_title: "Dettagli elemento"
+        close: "Chiudi"
     action:
         new_item: "Nuovo elemento"
         open: Apri

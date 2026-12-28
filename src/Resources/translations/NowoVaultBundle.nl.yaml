@@ -128,6 +128,11 @@ vault:
     new_item:
         title: "Kies het itemtype"
         description: "Kies het type invoer dat je wilt maken."
+    item_dialog:
+        new_title: "Nieuw item: %type%"
+        edit_title: "Item bewerken"
+        view_title: "Itemdetails"
+        close: "Sluiten"
     action:
         new_item: "Nieuw item"
         open: Openen

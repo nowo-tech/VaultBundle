@@ -122,6 +122,36 @@ final class ManageVaultControllerEndToEndTest extends WebTestCase
         self::assertSame($folder->getId(), $items[0]->getFolder()?->getId());
     }
 
+    /**
+     * 2.12.0: the page prints the autocomplete, password-manager and text-assist hints.
+     */
+    public function testTheItemPagesCarryAutocompleteAndManagerHints(): void
+    {
+        [$client] = $this->loggedIn();
+
+        $crawler = $client->request('GET', '/tools/vault/items/new/login');
+        self::assertResponseIsSuccessful();
+        self::assertSame('off', $crawler->filterXPath('//form[contains(@class, "vault-form")]')->attr('autocomplete'));
+        self::assertSame('new-password', $crawler->filterXPath('//input[@name="vault_item_form[password]"]')->attr('autocomplete'));
+        self::assertNotNull($crawler->filterXPath('//input[@name="vault_item_form[password]"]')->attr('data-1p-ignore'));
+        self::assertSame('true', $crawler->filterXPath('//input[@name="vault_item_form[username]"]')->attr('data-lpignore'));
+        self::assertSame('off', $crawler->filterXPath('//input[@name="vault_item_form[title]"]')->attr('autocomplete'));
+        self::assertSame('off', $crawler->filterXPath('//input[@name="vault_item_form[websites][0]"]')->attr('autocomplete'));
+        self::assertSame('false', $crawler->filterXPath('//textarea[@name="vault_item_form[note]"]')->attr('spellcheck'));
+
+        $crawler = $client->request('GET', '/tools/vault/items/new/credit_card');
+        self::assertResponseIsSuccessful();
+        foreach (['cvv', 'cardPin'] as $name) {
+            self::assertSame('new-password', $crawler->filterXPath('//input[@name="vault_item_form[' . $name . ']"]')->attr('autocomplete'), $name);
+        }
+        $card = $crawler->filterXPath('//input[@name="vault_item_form[cardNumber]"]');
+        self::assertSame('off', $card->attr('autocomplete'));
+        self::assertSame('false', $card->attr('spellcheck'));
+        self::assertSame('none', $card->attr('autocapitalize'));
+        self::assertSame('off', $card->attr('autocorrect'));
+        self::assertSame('other', $card->attr('data-form-type'));
+    }
+
     public function testInvalidItemIsRenderedAgainWith422(): void
     {
         [$client, $alice] = $this->loggedIn();
