@@ -2,9 +2,9 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/vault-bundle`  
-**Last audited**: 2026-12-17 (2.8.0: 6 files of 2.7.0, FR-SCOPE-MOUNT-001); 2026-11-26 (2.5.0; the 2.4.0 stamp "2026-11-27" was a typo for 2026-11-23)
+**Last audited**: 2026-12-30 (2.12.0: all 367 files of `git ls-files src`); 2026-12-17 (2.8.0: 6 files of 2.7.0, FR-SCOPE-MOUNT-001); 2026-11-26 (2.5.0; the 2.4.0 stamp "2026-11-27" was a typo for 2026-11-23)
 
-This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
+This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` are out of scope; the Vitest files `*.test.ts` under `src/` are listed under [Frontend tests](#frontend-tests). Built assets under `Resources/public/` are documented as Vite/build outputs.
 
 ## Bundle & DI
 
@@ -520,6 +520,33 @@ Requirements in [`../003-client-read-reveal/spec.md`](../003-client-read-reveal/
 | `Exception/VaultItemLimitUnavailableException.php` | The item could not be counted | FR-API-007 |
 | `Internal/ServerTime.php` | A date in the server's time zone | FR-API-010 |
 
+## Releases 2.11 and 2.12
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `ClientApi/Contract/VaultClientSharedContextPolicyInterface.php` | Context policy that answers in the context of the request | FR-API-014 |
+| `Event/VaultRevealFailedEvent.php` | `REVEAL_FAILED` event | FR-EVT-006 |
+| `Internal/VaultSaveRedirect.php` | Answer after a committed item save (redirect or dialog header) | FR-DIALOG-001 |
+| `Resources/views/vault/_dialog_openers.html.twig` | Attributes of the links that open the dialog | FR-DIALOG-001 |
+| `Resources/views/vault/_item_dialog_assets.html.twig` | Assets of the item fragment on opener pages | FR-DIALOG-001 |
+| `Resources/views/vault/_item_dialog_shell.html.twig` | One dialog shell per page | FR-DIALOG-001 |
+| `Resources/views/vault/_item_form_dialog.html.twig` | Item form dialog fragment | FR-DIALOG-001 |
+| `Resources/views/vault/_item_form_fields.html.twig` | Item form fields shared by page and dialog | FR-DIALOG-001 |
+
+## Frontend tests
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Resources/assets/src/logger-once.test.ts` | Vitest tests of `logger-once` | FR-TEST-001 |
+| `Resources/assets/src/logger-quiet.test.ts` | Vitest tests of `logger-quiet` | FR-TEST-001 |
+| `Resources/assets/src/logger.test.ts` | Vitest tests of `logger` | FR-TEST-001 |
+| `Resources/assets/src/vault-item-dialog.test.ts` | Vitest tests of `vault-item-dialog` | FR-TEST-001 |
+| `Resources/assets/src/vault-password-client.test.ts` | Vitest tests of `vault-password-client` | FR-TEST-001 |
+| `Resources/assets/src/vault-reveal-icons.test.ts` | Vitest tests of `vault-reveal-icons` | FR-TEST-001 |
+| `Resources/assets/src/vault-reveal.test.ts` | Vitest tests of `vault-reveal` | FR-TEST-001 |
+| `Resources/assets/src/vault-script-loaded.test.ts` | Vitest tests of `vault-script-loaded` | FR-TEST-001 |
+| `Resources/assets/src/vault.test.ts` | Vitest tests of `vault` | FR-TEST-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -556,6 +583,8 @@ Requirements in [`../003-client-read-reveal/spec.md`](../003-client-read-reveal/
 | Scope route mounting and list toolbar (2.7.0) | 6 | 6 |
 | Client groundwork (2.9.0) | 18 | 18 |
 | Client API, read and reveal (2.10.0) | 31 | 31 |
-| **Total production sources** | **350** | **350** |
+| Releases 2.11 and 2.12 | 8 | 8 |
+| Frontend tests | 9 | 9 |
+| **Total files** | **367** | **367** |
 
-Audit: `git ls-files src | grep -v '\.test\.ts$' | wc -l` → 350 (2026-12-21, 2.10.0).
+Audit: `git ls-files src | wc -l` → 367 (2026-12-30, 2.12.0).
