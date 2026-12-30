@@ -206,7 +206,7 @@ find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' | wc -l
 
 The **Total production sources** row in `code-inventory.md` must match this count.
 
-In **VaultBundle**, the baseline inventory covers **256/256** production files (co-located `*.test.ts` excluded) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
+In **VaultBundle**, the baseline inventory covers **367/367** files (`git ls-files src`: the 358 production files that the command above counts and the 9 co-located `*.test.ts` files) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
 
 ---
 

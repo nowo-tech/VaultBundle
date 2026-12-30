@@ -11,4 +11,4 @@ services:
     App\Vault\AccessControl\RoleBasedShareAccessListener: ~
 ```
 
-See [docs/examples/AccessControl.md](../docs/examples/AccessControl.md) for event reference and integration notes.
+See [docs/examples/AccessControl.md](../../docs/examples/AccessControl.md) for event reference and integration notes.
