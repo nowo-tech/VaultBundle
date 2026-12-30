@@ -13,6 +13,7 @@ missing-translation rule), which renders every page below in its significant sta
 ## Table of contents
 
 - [Pages](#pages)
+  - [View-model fields used by the data blocks](#view-model-fields-used-by-the-data-blocks)
 - [Unique pages](#unique-pages)
 - [Partials](#partials)
 - [Layout](#layout)

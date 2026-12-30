@@ -7,6 +7,7 @@ The VaultBundle ships a Chrome/Firefox extension under `extension/` that autofil
 - [Enable the API](#enable-the-api)
 - [Authentication flow](#authentication-flow)
 - [API endpoints](#api-endpoints)
+  - [`/logins` response](#logins-response)
 - [CORS](#cors)
 - [Rate limiting](#rate-limiting)
 - [Token maintenance](#token-maintenance)

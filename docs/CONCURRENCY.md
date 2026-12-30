@@ -8,6 +8,8 @@ residual risks.
 
 - [Rules the vault follows](#rules-the-vault-follows)
 - [Write paths](#write-paths)
+  - [Lock order](#lock-order)
+  - [Scope membership in a client call](#scope-membership-in-a-client-call)
 - [Two people editing one item](#two-people-editing-one-item)
 - [Conflict answers and codes](#conflict-answers-and-codes)
 - [What is not a conflict](#what-is-not-a-conflict)

@@ -87,6 +87,7 @@ As an integrator, I hook list/access events to enforce custom team rules.
 - **FR-VIEW-005 / FR-VIEW-009**: Manage UI templates and password generator partial.
 - **FR-UI-010–012**: Vault frontend assets (Stimulus/controllers, styles).
 - **FR-CLI-004**: Purge extension tokens, reencrypt payloads.
+- **FR-I18N-004**: Translation files of the manage UI in seven locales (de, en, es, fr, it, nl, pt).
 
 ### Runtime configuration, domain events and supporting types
 
@@ -133,9 +134,16 @@ As an integrator, I hook list/access events to enforce custom team rules.
 - **FR-CLIENT-001** to **FR-CLIENT-011** (2.9.0): origin on every event, changed field names and the id-based client services; see [`../002-client-groundwork/spec.md`](../002-client-groundwork/spec.md).
 - **FR-API-001** to **FR-API-010** (2.10.0): the client API; see [`../003-client-read-reveal/spec.md`](../003-client-read-reveal/spec.md).
 
+### Releases 2.11 and 2.12
+
+- **FR-API-014** (2.11.0): a client API context policy may implement `VaultClientSharedContextPolicyInterface` and answer about colleagues with the context of the request; `client_api.secret_access_rate_limit` (off by default) gives API clients that open values their own budget per person.
+- **FR-EVT-006** (2.11.0): `REVEAL_FAILED` (`VaultRevealFailedEvent`): a reveal, copy, details or attachment download that passed every check and then failed; ids and names only.
+- **FR-DIALOG-001** (2.12.0, `web_ui.item_form_dialog`, off by default): the item form (and, with `view`, the item view) in a UiKit remote dialog; the item routes answer a fragment to a request with the dialog header, `Internal\VaultSaveRedirect` answers after a committed save, and without JavaScript the links open the page.
+- **FR-TEST-001**: the Vitest files `*.test.ts` beside the TypeScript sources cover the browser behaviour; they are listed in the inventory and are not runtime code.
+
 ## Success Criteria
 
-- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (350/350 mapped, audited 2026-12-21 for 2.10.0; 8 co-located `*.test.ts` excluded).
+- **SC-001**: every file of `git ls-files src` appears once in [`code-inventory.md`](code-inventory.md) with requirement IDs (367/367 mapped, audited 2026-12-30 for 2.12.0; the 9 co-located `*.test.ts` files map to FR-TEST-001).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan, Vitest where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.
@@ -154,7 +162,7 @@ As an integrator, I hook list/access events to enforce custom team rules.
 | Check | Command |
 | --- | --- |
 | Full QA | `make release-check` or `composer qa` |
-| Code inventory audit | `find src -type f ! -path '*/assets/dist/*' ! -name '*.test.ts' \| wc -l` |
+| Code inventory audit | `git ls-files src \| wc -l` |
 | TS tests | `pnpm test` or `make test-ts` (when assets present) |
 
 When changing behavior, update this spec, `code-inventory.md`, integrator docs, and tests.

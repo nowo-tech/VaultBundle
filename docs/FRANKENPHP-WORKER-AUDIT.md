@@ -19,6 +19,13 @@
 - [Summary](#summary)
 - [Services reviewed](#services-reviewed)
 - [Findings](#findings)
+  - [W-01 — Merged runtime config (and encryption key) memoized per worker with no reset (High)](#w-01--merged-runtime-config-and-encryption-key-memoized-per-worker-with-no-reset-high)
+  - [W-02 — Item read-only decisions cached across requests and users' lifetimes (High)](#w-02--item-read-only-decisions-cached-across-requests-and-users-lifetimes-high)
+  - [W-03 — Repositories rely on Doctrine's resetter for the EntityManager (Medium, scenario B)](#w-03--repositories-rely-on-doctrines-resetter-for-the-entitymanager-medium-scenario-b)
+  - [W-04 — Route loader refuses a second load in the same process (Low)](#w-04--route-loader-refuses-a-second-load-in-the-same-process-low)
+  - [W-05 — Key material stays in worker memory (Info)](#w-05--key-material-stays-in-worker-memory-info)
+  - [W-06 — Scope membership memo cleared only by kernel.reset (High)](#w-06--scope-membership-memo-cleared-only-by-kernelreset-high)
+  - [W-07 — Private entity manager and port value objects (1.19.0)](#w-07--private-entity-manager-and-port-value-objects-1190)
 - [Usage recommendations in worker mode](#usage-recommendations-in-worker-mode)
 - [Re-audit triggers](#re-audit-triggers)
 

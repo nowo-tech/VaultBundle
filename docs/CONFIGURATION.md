@@ -19,11 +19,20 @@ All options under `nowo_vault` in `config/packages/nowo_vault.yaml`.
 - [Pagination](#pagination)
 - [Clock and logger](#clock-and-logger)
 - [Manage Web UI (`web_ui`)](#manage-web-ui-web_ui)
+  - [Layout and project chrome](#layout-and-project-chrome)
+  - [CSS stack, icons and row actions](#css-stack-icons-and-row-actions)
+  - [Per-page templates](#per-page-templates)
+  - [Keys removed in 2.0](#keys-removed-in-20)
 - [CSRF protection](#csrf-protection)
 - [Firewall](#firewall)
 - [Database-backed runtime configuration](#database-backed-runtime-configuration)
+  - [YAML-only (bootstrap — never stored in DB)](#yaml-only-bootstrap--never-stored-in-db)
+  - [DB-eligible (optional overrides in `{table_prefix}_settings`)](#db-eligible-optional-overrides-in-table_prefix_settings)
+  - [Updating from your application](#updating-from-your-application)
 - [Browser extension](#browser-extension)
+  - [Purging expired tokens](#purging-expired-tokens)
 - [Scope vaults (`scopes`)](#scope-vaults-scopes)
+  - [Mounting the scope pages under a host URL (2.7.0)](#mounting-the-scope-pages-under-a-host-url-270)
 - [Temporary grants (`grants.temporary`)](#temporary-grants-grantstemporary)
 - [Catalogue (`catalogue`)](#catalogue-catalogue)
 - [SearchKit group (`search_kit`)](#searchkit-group-search_kit)
@@ -44,7 +53,7 @@ All options under `nowo_vault` in `config/packages/nowo_vault.yaml`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `user_mapping` | `relation` | `relation`: Doctrine relations to `user_class` (foreign keys to the host users table). `id`: the host user id in a string column (`VARCHAR(128)`, no relation, no foreign key); `user_class` need not be a Doctrine entity. See [USAGE.md](USAGE.md#using-it-from-a-ddd--hexagonal-application) |
+| `user_mapping` | `relation` | `relation`: Doctrine relations to `user_class` (foreign keys to the host users table). `id`: the host user id in a string column (`VARCHAR(128)`, no relation, no foreign key); `user_class` need not be a Doctrine entity. See [USAGE.md](USAGE.md#ddd--hexagonal-host) |
 | `accepted_user_classes` | `[]` | Security-user classes other than `user_class` that map to a vault user by `getId()`. Any other signed-in user is refused (fail closed) |
 | `encryption_key` | Base64-encoded 32-byte libsodium key for payload encryption (YAML/env bootstrap; optional encrypted DB override in `vault_settings.encryption_key` with `nowo-tech/doctrine-encrypt-bundle`) |
 
