@@ -119,7 +119,7 @@ Accepted residuals added in 1.16.0: **R1** the in-flight request at revoke time;
 | --- | --- |
 | Reuse side channel: the report says that a password equals one in an item the viewer cannot open (another user, another scope) | Reuse is computed only over the items the viewer may View, within one owner; the others are counted in `skipped` and never compared (oracle test) |
 | Stored fingerprints become an offline guessing target | Fingerprints use a per-run random 32-byte HMAC key, wiped after the run; nothing is persisted or returned |
-| Oracle by planting guesses | A scope report needs `health` (scope admin in Beacon), who already has View on every compared item |
+| Oracle by planting guesses | A scope report needs `health` (scope admin in the host application), who already has View on every compared item |
 | A cache leaks values or fingerprints | Off by default; when on, only the report (flags, titles, group numbers) is cached, per viewer |
 | The health page is reloaded to burn CPU or the breach API (SEC-004 FQ-I2) | Each computed report decrypts every examined password (up to `health.max_items`). `health.min_interval_seconds` (10 s) limits computed reports per viewer and owner; breach answers are cached per item and secret change (`health.breach_cache_ttl`), never keyed by the value |
 | A breach lookup sends the password or its full hash | `VaultBreachCheckerInterface` is host code: use a k-anonymity range API (5-character SHA-1 prefix) and declare it in the privacy text. Failures count as unknown (`null`) |
@@ -171,7 +171,7 @@ is disclosed to every member with the `catalogue` flag:
    confirms nothing.
 6. **No URL leak.** `websites` stays encrypted and never reaches the catalogue.
 
-7. **Creator filter (2.5.0).** `?owner=<id>` tells a member which items a given person created (Beacon spec 185 shows
+7. **Creator filter (2.5.0).** `?owner=<id>` tells a member which items a given person created (host application spec 185 shows
    the owner in the catalogue). It discloses nothing beyond the scope's catalogue; the entries still carry no creator,
    the page never shows another person's name or id, and an erased creator matches nothing. The id is compared exactly
    (binary collation with `user_mapping: id`; with the relation mapping it is resolved through the user directory

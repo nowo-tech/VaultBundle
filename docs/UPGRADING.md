@@ -307,7 +307,7 @@ Switch to the function when you use `scopes.routes`, so your links stay on the m
 `nowo_ui_page_header` (block `vault_scope_context`, then the kit header), and the scope list also fills
 `nowo_ui_list_after`. An override of those blocks that calls `parent()` keeps the new behaviour.
 
-**Adopting the Beacon scope layout:**
+**Adopting the host scope layout:**
 
 ```yaml
 nowo_vault:
@@ -1339,7 +1339,7 @@ then drop the new indexes and columns and restore `NOT NULL` on the three `creat
 
 ### Configuration examples
 
-The contract draft's Beacon example used `grants.require_grantee_list` and `reveal.mode`; neither exists (the config
+The contract draft's host example used `grants.require_grantee_list` and `reveal.mode`; neither exists (the config
 tree refuses them and the container fails to compile). Remove them: the fail-closed grantee list is the 1.15.2 default
 (`security.allow_unlisted_grantees: false`, keep it), and on-demand reveal is unconditional since 1.15.2.
 

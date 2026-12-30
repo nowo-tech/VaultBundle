@@ -417,7 +417,7 @@ How it works:
 
 - No new route. `item_new`, `scope_item_new` (and its host mounts), `item_edit` and `item_view` answer the fragment
   `web_ui.templates.item_form_dialog` (`@NowoVaultBundle/vault/_item_form_dialog.html.twig`) to a request with the dialog
-  header (`X-Nowo-Dialog: 1`, or the name set in `nowo_ui_kit.remote_dialog.request_header`, e.g. `X-Beacon-Dialog`),
+  header (`X-Nowo-Dialog: 1`, or the name set in `nowo_ui_kit.remote_dialog.request_header`, e.g. `X-App-Dialog`),
   and the page otherwise. This does not depend on `item_form_dialog`: only a client that sends the header gets it.
 - An invalid submit is `422` with the fragment again (field errors, root errors such as a bad CSRF token or an
   `ITEM_CREATE_CHECK` refusal). A save is `204` + `X-Nowo-Redirect: <list path>` (the configured name); the success flash
